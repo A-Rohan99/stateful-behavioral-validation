@@ -1,0 +1,17 @@
+# Local artifacts: large or machine-specific
+engines/
+models/
+runs/
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+dist/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets and tools
+.env
+.code-review-graph/
