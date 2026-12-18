@@ -343,6 +343,81 @@ Commands:
 uv run python -m regressions.16.repro --server-bin engines/be7c30341084/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16/buggy.json --runs 3
 uv run python -m regressions.16.repro --server-bin engines/84d547554123/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16/fixed.json --runs 3
 ```
+### #17 — verdict: **not reproduced** (rests on attempt 2; attempt 1 gives the same result)
+
+The conversation comes from the script attached to PR #24411 (read, not run; sha256
+`bb931f008bb8e46b14b631d74ed25f0fffd81752b6c159956ea1abf98e8be501`). It has the same system
+prompt, 35 filler log lines with the secret word "pineapple", 3 growth turns, and then the first
+turn sent again. Each turn is rendered with `/apply-template`, tokenized, and sent to
+`/completion` as token ids with `greedy_params()` and `n_predict` 512. Gemma 3 1B Q8_0, ctx 8192,
+`--ctx-checkpoints 32 --checkpoint-min-step 256` (the defaults of the bad commit's build), no
+`--swa-full`.
+
+Both attempts, all 12 runs (bad and fix, 3 each), gave the same numbers:
+- Turns (prompt tokens, `cache_n`, generated): `(1634, 0, 3)`, `(3308, 1635, 18)`,
+  `(4998, 3325, 15)`, `(6685, 5012, 15)`, and the final re-send `(1634, 1629, 3)`.
+- Checkpoints in the stateful log: 8 created, 1 restored, 6 invalidated and erased. So the final
+  re-send **did** restore a checkpoint, on both commits. Control: 2 created, 0 restored.
+- The final re-send returned `pineapple` on both commits, and it matches the state-free run token
+  for token with a logprob difference of `0`. The healthy control also matches with `0`.
+- The bug did not show with Gemma 3 1B here. The report used Gemma 4 12B and 26B through
+  `/v1/chat/completions`; whether a 1B Gemma 3 can show it at all is unverified.
+
+**Attempt 1** (`--cache-ram 0`; the log says `prompt cache is disabled`). argv of the bad commit,
+run 1 (the fix differs only in the binary path):
+
+```
+engines/ac4cddeb0dbd/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --host 127.0.0.1 --port <free port> --flash-attn off --parallel 1 --fit off --no-kv-unified --cache-ram 0 --cache-prompt --no-cache-idle-slots --no-context-shift --cache-reuse 0 --checkpoint-min-step 256 --ctx-checkpoints 32 --ctx-size 8192 --gpu-layers 0 --device none --threads 8 --batch-size 512 --ubatch-size 512 --cache-type-k f16 --cache-type-v f16 --slot-save-path <tmp dir> --log-verbosity 4
+```
+
+**Bad `ac4cddeb0dbd778f650bf568f6f08344a06abe3a`** (binary `110d625966952264…`, model `b205840c5dcef550…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Final first-turn re-send vs state-free (verdict side)** | `0/3` | — | — | `0` |
+| Healthy control: immediate re-send vs state-free | `0/3` | — | — | `0` |
+| First turn on the stateful server vs state-free | `0/3` | — | — | `0` |
+
+**Fix `db94854ff56549f62b84d2f31608259a9e5e0e9f`** (binary `1fb6c9ba06e2cacd…`, model `b205840c5dcef550…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Final first-turn re-send vs state-free (verdict side)** | `0/3` | — | — | `0` |
+| Healthy control: immediate re-send vs state-free | `0/3` | — | — | `0` |
+| First turn on the stateful server vs state-free | `0/3` | — | — | `0` |
+
+**Attempt 2** (`--cache-ram 8192`; the log says `prompt cache is enabled, size limit: 8192 MiB`;
+argv otherwise the same). No other prompt-cache line appears in the log: with one slot and one
+conversation the slot's own KV always matches first. `--no-cache-idle-slots` (the
+`common.settings()` default) was kept, but the reporter's build default enables it, so this
+attempt still differs from the reporter's setup.
+
+**Bad `ac4cddeb0dbd778f650bf568f6f08344a06abe3a`** (binary `110d625966952264…`, model `b205840c5dcef550…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Final first-turn re-send vs state-free (verdict side)** | `0/3` | — | — | `0` |
+| Healthy control: immediate re-send vs state-free | `0/3` | — | — | `0` |
+| First turn on the stateful server vs state-free | `0/3` | — | — | `0` |
+
+**Fix `db94854ff56549f62b84d2f31608259a9e5e0e9f`** (binary `1fb6c9ba06e2cacd…`, model `b205840c5dcef550…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Final first-turn re-send vs state-free (verdict side)** | `0/3` | — | — | `0` |
+| Healthy control: immediate re-send vs state-free | `0/3` | — | — | `0` |
+| First turn on the stateful server vs state-free | `0/3` | — | — | `0` |
+
+No `LLAMA_*` or `GGML_*` variables were set, so none were stripped.
+
+Commands:
+
+```
+uv run python -m regressions.17.repro --server-bin engines/ac4cddeb0dbd/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-17-a1/buggy.json --runs 3 --cache-ram 0
+uv run python -m regressions.17.repro --server-bin engines/db94854ff565/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-17-a1/fixed.json --runs 3 --cache-ram 0
+uv run python -m regressions.17.repro --server-bin engines/ac4cddeb0dbd/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-17-a2/buggy.json --runs 3 --cache-ram 8192
+uv run python -m regressions.17.repro --server-bin engines/db94854ff565/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-17-a2/fixed.json --runs 3 --cache-ram 8192
+```
 
 ## Build status
 

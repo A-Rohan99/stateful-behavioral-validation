@@ -2,7 +2,7 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
-## 2026-12-18 — T7 step 5, repro #13 and #16 — *Claude Code (Opus 5.5)*
+## 2026-12-18 — T7 step 5, repro #13, #16 and #17 — *Claude Code (Opus 5.5)*
 
 **Done**
 - Merged `upstream/main` (`f23fdff`, PR #6) into `feat/new-regressions`; `SESSION-LOG.md`
@@ -13,6 +13,9 @@ Newest entry first. Add one entry per session and name the agent that did the wo
 - `regressions/16/repro.py`: context shift on Gemma 3 1B Q8_0 with a commit-compatible argv
   (10 modern flags dropped; listed in the doc). Turn 2 reuses the kept tokens after one logged
   shift; state-free replay; healthy control reusing unshifted KV.
+- `regressions/17/repro.py`: the conversation from the script attached to PR #24411, sent as
+  token ids via `/apply-template` and `/tokenize`; attempt 1 `--cache-ram 0`, attempt 2
+  `--cache-ram 8192`, 3 runs each on bad and fix.
 
 **Found**
 - #13 is **not reproduced** on the pre-declared side (step 3): 0/3 bad, 0/3 fix.
@@ -24,8 +27,15 @@ Newest entry first. Add one entry per session and name the agent that did the wo
   is not equivalent after any context shift, so this method cannot separate the bug from a
   correct shift. Both sides generate degenerate text.
 - The 2025-03 server reports no `timings.cache_n`; reuse recorded as derived from `prompt_n`.
+- #17 is **not reproduced** in either attempt: 0/3 bad, 0/3 fix, difference `0`. A checkpoint
+  was restored on the final re-send on both commits (`cache_n` 1629 of 1634) and both returned
+  "pineapple". In attempt 2 the RAM cache was enabled but never used (one slot, one
+  conversation, `--no-cache-idle-slots`).
+- None of the three meets the T6 rule. #13 does at steps 2 and 5b, but those were chosen
+  after seeing the data.
 
-**Next** — #17.
+**Next** — Rohan decides whether to run a new attempt for #13 with step 2 declared in
+advance, a different design for #16, and a larger or Gemma 4 model for #17; then #14, #18.
 
 ## 2026-12-18 — T7 step 4, builds and models — *Claude Code (Opus 5.5)*
 
