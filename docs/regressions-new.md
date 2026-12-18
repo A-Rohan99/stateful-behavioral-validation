@@ -1,8 +1,8 @@
 # New llama.cpp stateful regression candidates (T7)
 
 Candidates #13–#20, found on 2026-12-18 in addition to #1–#12 in `regressions.md`.
-**Nothing here has been reproduced**; build results are under "Build status". Each entry
-rests on the merged PR, its linked issue and the source at the buggy commit.
+Results of the repro scripts are under "Reproduction results" and builds under "Build
+status". Each entry rests on the merged PR, its linked issue and the source at the buggy commit.
 
 - Bad commit = the only parent of the fix commit. Both come from `gh api`; the output is at
   the end of this file. A script filled in the hashes.
@@ -77,7 +77,8 @@ Suggested build order: #13, #14, #16, #18, then the rest. #20 is the weakest.
     2. scale 0.0, `cache_prompt: true` → assert `timings.cache_n == 0` and `content == expected_zero`.
     3. scale 1.0, `cache_prompt: true` → assert `timings.cache_n == 0` and `content == expected_one`.
        This step matches the issue's symptom (a scale change between two requests without
-       `lora`). That the bad commit fails here is expected but unverified: we have not run it.
+       `lora`). Run on 2026-12-18: the bad commit does **not** fail here; it fails at steps 2
+       and 5b. See "Reproduction results".
     4. same request again → assert `timings.cache_n > 0` (an unchanged config keeps the cache).
     5. request with `"lora": [{"id": 0, "scale": 0.0}]` → assert `cache_n == 0` and
        `content == expected_zero`; then without `lora` → assert `cache_n == 0` and
@@ -207,6 +208,74 @@ Suggested build order: #13, #14, #16, #18, then the rest. #20 is the weakest.
   `system_prompt`.
 - **Checked:** the range in `llama_kv_cache_seq_shift` in `server.cpp` at the bad commit.
 - **Confidence:** low.
+
+## Reproduction results
+
+Scripts in `regressions/<id>/repro.py` use `regressions/common.py` unchanged. Every command runs
+3 fresh server sets on CPU. Raw JSON and server logs are in `runs/repro-<id>/` (not in git).
+Tables are generated from those JSON files. Divergence counts and the "reproduced" rule follow
+`docs/tasks/T6-reproduce-regressions.md`.
+
+### #13 — verdict: **not reproduced on the pre-declared side**; the bug shows at step 2 and step 5b
+
+The verdict side was fixed before running: recipe step 3 (scale 0 cached, then scale 1 with
+`cache_prompt: true`) against a fresh server at scale 1 with caching off. It does not diverge on
+either commit (0/3 and 0/3), so by the T6 rule #13 is **not reproduced** on that side.
+
+What happened instead, identically in all 6 runs:
+- Recipe step 1b (scale 1, `cache_prompt: false`) leaves its scale-1 KV in the slot on the bad
+  commit. Step 2 (scale 0, `cache_prompt: true`) then reuses 46 of 47 prompt tokens
+  (`cache_n` 46) and diverges at token 0 from the state-free scale-0 run in 3/3; on the fix,
+  `cache_n` is 0 and it matches exactly in 3/3.
+- Step 3 at scale 1 reuses the same scale-1 cells, so its output is correct even with
+  `cache_n` 46. The doc's earlier note that step 3 would fail was wrong.
+- Step 5b (scale 1, after a request with `lora` scale 0) diverges in 3/3 on the bad commit and
+  0/3 on the fix.
+- Steps 2 and 5b would meet the T6 rule (3/3 bad, 0/3 fix), but they were chosen after seeing the
+  data, so they are reported here as observations, not as the verdict. Step 2's baseline margin
+  is thin (`0.0097`); the fix commit matches it with a difference of `0`.
+- The test-exact side (the upstream test's raw request fields and assertions, no `n_probs`)
+  fails 5 assertions on the bad commit in 3/3 runs and passes all of them on the fix in 3/3.
+  It does not decide the verdict.
+
+Margin sides use `greedy_params()` with `seed` 42 (`n_probs` 5, `samplers: ["temperature"]`,
+`return_tokens`, `id_slot` 0) and `n_predict` 16, with the prompt as 47 token ids from
+`/tokenize`. Server: `settings(parallel=1, cache_ram=0, cache_prompt=True, ctx_size=2048,
+batch_size=1024)` plus `--lora <adapter> --n-predict 64 --temp 0.0 --seed 42`; the full argv is
+in each JSON (`argv_template`).
+
+**Bad `5a4afd80779ba51166b59986e61a0bfbb9e1a4c6`** (binary `4cd9ec82898d63c5…`, model `1240dfc1957df9f3…`, LoRA `d1e0617d7e10de96…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Step 3 vs state-free scale 1 (verdict side)** | `0/3` | — | — | `0.0003905` |
+| Step 4 vs state-free scale 1 (healthy control) | `0/3` | — | — | `0.0003905` |
+| Step 2 vs state-free scale 0 (post-hoc) | `3/3` | idx `0` (`2296` vs `910`) | `0.0097` / `1.2818` | null |
+| Step 5b vs state-free scale 1 (post-hoc) | `3/3` | idx `1` (`11760` vs `1576`) | `1.2122` / `0.2245` | `0.3113` |
+| State-free scale 0 vs scale 1 (LoRA has an effect) | `3/3` | idx `0` (`13` vs `2296`) | `2.4257` / `0.0097` | null |
+
+`cache_n` per margin step (1a, 1b, 2, 3, 4, 5a, 5b), all 3 runs: `0, 0, 46, 46, 46, 0, 46`  
+Test-exact side: all assertions pass in `0/3` runs; failing assertions: `2_cache_n_0`, `2_content_zero`, `3_cache_n_0`, `5b_cache_n_0`, `5b_content_one`
+
+**Fix `58a4a6b49ccc5a8915da562e8f384760c817d8d9`** (binary `7e233c1ad9d59c37…`, model `1240dfc1957df9f3…`, LoRA `d1e0617d7e10de96…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Step 3 vs state-free scale 1 (verdict side)** | `0/3` | — | — | `0` |
+| Step 4 vs state-free scale 1 (healthy control) | `0/3` | — | — | `0.0003905` |
+| Step 2 vs state-free scale 0 (post-hoc) | `0/3` | — | — | `0` |
+| Step 5b vs state-free scale 1 (post-hoc) | `0/3` | — | — | `0` |
+| State-free scale 0 vs scale 1 (LoRA has an effect) | `3/3` | idx `0` (`13` vs `2296`) | `2.4257` / `0.0097` | null |
+
+`cache_n` per margin step (1a, 1b, 2, 3, 4, 5a, 5b), all 3 runs: `0, 0, 0, 0, 46, 0, 0`  
+Test-exact side: all assertions pass in `3/3` runs; failing assertions: none
+
+Commands:
+
+```
+uv run python -m regressions.13.repro --server-bin engines/5a4afd80779b/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13/buggy.json --runs 3
+uv run python -m regressions.13.repro --server-bin engines/58a4a6b49ccc/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13/fixed.json --runs 3
+```
 
 ## Build status
 

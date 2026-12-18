@@ -2,6 +2,23 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-18 — T7 step 5, repro #13 — *Claude Code (Opus 5.5)*
+
+**Done**
+- Merged `upstream/main` (`f23fdff`, PR #6) into `feat/new-regressions`; `SESSION-LOG.md`
+  conflict resolved keeping every line of both sides, ours on top.
+- `regressions/13/repro.py`: the recipe from upstream's `test_lora.py`, on `common.py`
+  unchanged; margin side with `greedy_params()` and seed 42, state-free baselines, step-4
+  healthy control, and a separate test-exact side. 3 runs each on bad and fix.
+
+**Found**
+- #13 is **not reproduced** on the pre-declared side (step 3): 0/3 bad, 0/3 fix.
+- Step 2 diverges 3/3 on bad (`cache_n` 46, scale-1 KV reused at scale 0) and 0/3 on fix;
+  step 5b likewise. Both are post-hoc, not the verdict. The upstream test fails 5 assertions
+  on bad and passes on fix (3/3 each).
+
+**Next** — #16, then #17.
+
 ## 2026-12-18 — T7 step 4, builds and models — *Claude Code (Opus 5.5)*
 
 **Done**
