@@ -2,6 +2,23 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-18 — T7 steps 1–3, new regression candidates — *Claude Code (Sonnet 5.5)*
+
+**Done**
+- `docs/regressions-new.md`: 8 candidates (#13–#20) and the rejected PRs with reasons, from
+  `gh` searches of merged PRs, closed issues and file history. Nothing built or reproduced.
+- Checked against GitHub: every 40-character hash resolves, each fix is its PR's merge commit,
+  each bad commit is its only parent, and no PR repeats one of #1–#12.
+
+**Found**
+- All 8 fixes are already in `v1.1.1`.
+- No model is confirmed for 7 of the 8; only #13 has a report with a small model.
+- #18 and #20 have no report of wrong text, only the code path. Four candidates are from
+  2024, so their HTTP API differs from the one `sbv` uses.
+
+**Next** — Rohan reviews the list, then a draft PR (T7 says stop here) and builds, starting
+with #13, #14, #16 and #18.
+
 ## 2026-12-18 — T3 commit 11, scripted replies — *Claude Code (Opus 5.5)*
 
 **Done**

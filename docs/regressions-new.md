@@ -1,0 +1,348 @@
+# New llama.cpp stateful regression candidates (T7)
+
+Candidates #13–#20, found on 2026-12-18 in addition to #1–#12 in `regressions.md`.
+**Nothing here has been built or reproduced.** Each entry rests on the merged PR, its linked
+issue and the source at the buggy commit.
+
+- Bad commit = the only parent of the fix commit. Both come from `gh api`; the output is at
+  the end of this file. A script filled in the hashes.
+- Every fix is in `master` and already contained in the pinned `v1.1.1` (GitHub compare API),
+  so the pinned engine should not show any of these bugs.
+- `unverified` marks what was not checked. In particular, a model is confirmed to show a bug
+  only where the entry says the report used it.
+
+## Summary
+
+| # | Kind of state | Fix PR | Model to try | Wrong output reported? | Model confirmed? |
+|---|---|---|---|---|---|
+| 13 | LoRA change, slot KV reuse | [#30367](https://github.com/ggml-org/llama.cpp/pull/30367) | stories15M_MOE + LoRA | yes | yes, by the issue |
+| 14 | Prompt cache, repeated prompt | [#5420](https://github.com/ggml-org/llama.cpp/pull/5420) | TinyLlama Q4_K_M | yes | unverified |
+| 15 | Prompt cache, system prompt | [#4914](https://github.com/ggml-org/llama.cpp/pull/4914) | TinyLlama Q4_K_M | yes, same issue as #14 | unverified |
+| 16 | Context shift | [#12373](https://github.com/ggml-org/llama.cpp/pull/12373) | Gemma 3 1B | yes (on 4B) | unverified |
+| 17 | SWA checkpoint | [#24411](https://github.com/ggml-org/llama.cpp/pull/24411) | Gemma 3 1B | yes (on 12B, 26B) | unverified |
+| 18 | Cache reuse by shifting | [#12161](https://github.com/ggml-org/llama.cpp/pull/12161) | TinyLlama Q4_K_M | no, mechanism only | unverified |
+| 19 | Context shift | [#4889](https://github.com/ggml-org/llama.cpp/pull/4889) | Phi-1.5 (1.3B) | yes (Phi-2, outside the server) | unverified |
+| 20 | Context shift with system prompt | [#5195](https://github.com/ggml-org/llama.cpp/pull/5195) | TinyLlama Q4_K_M | no, mechanism only | unverified |
+
+Suggested build order: #13, #14, #16, #18, then the rest. #20 is the weakest.
+
+## Before building
+
+- **Old HTTP API.** The 2024 builds (#14, #15, #19, #20) use `slot_id` instead of `id_slot` and
+  name the binary `server`. The 2024 and early 2025 builds may not accept `return_tokens`,
+  `samplers` or the flags `sbv` always passes. Check each build's `--help`. `regressions/common.py`
+  may not work with them unchanged (unverified).
+- **Overlapping bugs.** #15 and #20 have bad and fix commits that still contain the #14 bug. Do
+  not use an identical repeated prompt as the healthy control there.
+- **Models outside `scripts/models.tsv`** (#13, #16, #17, #19) have no pinned revision or hash.
+
+## Candidates
+
+### Candidate #13: global LoRA change keeps the slot's old KV
+
+- **Issue link:** https://github.com/ggml-org/llama.cpp/issues/30366
+- **Fixing PR link:** https://github.com/ggml-org/llama.cpp/pull/30367
+- **Fixing commit:** `58a4a6b49ccc5a8915da562e8f384760c817d8d9`
+- **Buggy commit:** `5a4afd80779ba51166b59986e61a0bfbb9e1a4c6`
+- **Kind of state:** slot prompt cache across a LoRA scale change
+- **Symptom:** after `POST /lora-adapters`, a request without a `lora` field reuses KV computed
+  under the old scale (`cache_n` 46, `prompt_n` 1) and returns wrong output.
+- **Backend, model, flags:** CPU; `stories15M_MOE-F16.gguf` with `moe_shakespeare15M.gguf`
+  (https://huggingface.co/ggml-org/stories15M_MOE); `--lora <adapter> --lora-init-without-apply -np 1 -c 2048 --cache-ram 0 --fit off`
+- **Steps:** set scale 0 → `POST /completion` P, temperature 0 → set scale 1 → send P again →
+  compare with scale 1 and `cache_prompt: false`. The issue gives P.
+- **Reachable over HTTP:** yes, `POST /lora-adapters` and `POST /completion`.
+- **Checked:** PR merged; at the bad commit, `launch_slot_with_task` in `server-context.cpp`
+  assigns the global LoRA config to the slot without clearing its prompt.
+- **Related:** #9 is the same theme through the RAM prompt cache; `--cache-ram 0` keeps them apart.
+- **Confidence:** high; reproduced by the reporter, not by us.
+
+### Candidate #14: a repeated prompt re-decodes its last token on top of itself
+
+- **Issue link:** https://github.com/ggml-org/llama.cpp/issues/4902
+- **Fixing PR link:** https://github.com/ggml-org/llama.cpp/pull/5420
+- **Fixing commit:** `7c777fcd5dd4af7079e33390cf6a19c328a2666f`
+- **Buggy commit:** `e5ca3937c685d6e012ac4db40555d6ec100ff03c`
+- **Kind of state:** prompt cache
+- **Symptom:** the same prompt with `cache_prompt: true` gives different completions at
+  temperature 0.
+- **Backend, model, flags:** CPU; TinyLlama Q4_K_M (unverified); `-c 2048 -np 1`
+- **Steps:** send `{"prompt": P, "n_predict": 16, "temperature": 0, "cache_prompt": true}`
+  twice; the second differs from a fresh server.
+- **Reachable over HTTP:** yes, two identical `/completion` requests.
+- **Checked:** at the bad commit, `server.cpp` removes the KV tail first and only then steps
+  `n_past` back by one, so the last token is decoded again while its old cell remains.
+- **Confidence:** high on the mechanism.
+
+### Candidate #15: slots keep their cached tokens after the system prompt clears the KV
+
+- **Issue link:** https://github.com/ggml-org/llama.cpp/issues/4902 (the PR says "ref")
+- **Fixing PR link:** https://github.com/ggml-org/llama.cpp/pull/4914
+- **Fixing commit:** `0ea069b87bd296c556824e57455433b6c0357340`
+- **Buggy commit:** `f172de03f11465dc6c5a0fc3a22f8ec254c6832c`
+- **Kind of state:** prompt cache and shared system prompt
+- **Symptom:** changing `system_prompt` clears the KV, but a slot still counts its old prompt as
+  cached and skips decoding it.
+- **Backend, model, flags:** CPU; TinyLlama Q4_K_M (unverified); `-c 2048 -np 1`
+- **Steps:** send P with `cache_prompt: true` → send any request carrying
+  `"system_prompt": {"prompt": S}` → send P plus a suffix with `cache_prompt: true` → compare
+  with a fresh server given the same system prompt.
+- **Reachable over HTTP:** yes, the `system_prompt` field of `/completion`.
+- **Checked:** at the bad commit, `update_system_prompt` calls `kv_cache_clear` and nothing
+  resets the slots' `cache_tokens`. The exact request order is unverified.
+- **Confidence:** medium.
+
+### Candidate #16: Gemma 3 gibberish after context shift
+
+- **Issue link:** https://github.com/ggml-org/llama.cpp/issues/12357
+- **Fixing PR link:** https://github.com/ggml-org/llama.cpp/pull/12373
+- **Fixing commit:** `84d547554123a62e9ac77107cb20e4f6cc503af4`
+- **Buggy commit:** `be7c3034108473beda214fd1d7c98fd6a7a3bdf5`
+- **Kind of state:** context shift
+- **Symptom:** sliding-window layers are shifted with the wrong RoPE frequency; output turns to
+  gibberish after the shift.
+- **Backend, model, flags:** CPU; `gemma-3-1b-it` (unverified, the issue used 4B); `-c 512 -b 512 -np 1`
+  (context shift is on by default at this commit)
+- **Steps:** generate greedily past 512 tokens; compare with the fixed commit and with a large
+  context that never shifts.
+- **Reachable over HTTP:** yes, any long completion.
+- **Checked:** PR merged; the fix adds per-layer frequencies to the K shift; `ctx_shift = true`
+  in `common.h` at the bad commit.
+- **Confidence:** high on the bug, unverified on 1B.
+
+### Candidate #17: SWA checkpoint claims a wider range than it holds
+
+- **Issue link:** `none linked`
+- **Fixing PR link:** https://github.com/ggml-org/llama.cpp/pull/24411
+- **Fixing commit:** `db94854ff56549f62b84d2f31608259a9e5e0e9f`
+- **Buggy commit:** `ac4cddeb0dbd778f650bf568f6f08344a06abe3a`
+- **Kind of state:** context checkpoints (SWA)
+- **Symptom:** after several turns, repeating the first message returns corrupted text instead
+  of the expected word; `cache_prompt: false` does not.
+- **Backend, model, flags:** CPU; `gemma-3-1b-it` (unverified, the report used Gemma 4 12B and
+  26B); `-np 1 -c 8192 --ctx-checkpoints 32`, without `--swa-full`
+- **Steps:** the script attached to the PR: first turn, three growing turns, first turn again.
+  Prompts must exceed the model's sliding window.
+- **Reachable over HTTP:** yes, a multi-turn conversation.
+- **Checked:** PR output shows the failure and the pass. The bad commit contains #23981, which
+  a PR comment names as the cause.
+- **Confidence:** medium.
+
+### Candidate #18: `--cache-reuse` shifts more of the KV than the matched chunk
+
+- **Issue link:** https://github.com/ggml-org/llama.cpp/issues/12160
+- **Fixing PR link:** https://github.com/ggml-org/llama.cpp/pull/12161
+- **Fixing commit:** `06a92a193a07afe445929607be9d5e4d033956fb`
+- **Buggy commit:** `a057897ad4e48e3df0354256e0cc80dadcb57595`
+- **Kind of state:** prompt cache with KV shifting
+- **Symptom:** the first reused chunk shifts the whole tail, so later chunks remove or keep the
+  wrong cells. That this changes the text without an error is unverified.
+- **Backend, model, flags:** CPU; TinyLlama Q4_K_M (unverified); `-np 1 -c 4096 --cache-reuse 1`
+- **Steps:** send segments A B C D E → send A C E with `cache_prompt: true` (two chunks to move)
+  → compare with `cache_prompt: false`.
+- **Reachable over HTTP:** yes, two `/completion` requests.
+- **Checked:** at the bad commit, `llama_kv_cache_seq_add(..., head_c, -1, kv_shift)` in
+  `server.cpp`; `--cache-reuse` exists in `arg.cpp`.
+- **Confidence:** medium.
+
+### Candidate #19: Phi context shift rotates every head dimension
+
+- **Issue link:** `none linked` (PR cites a comment on
+  https://github.com/ggml-org/llama.cpp/pull/4815)
+- **Fixing PR link:** https://github.com/ggml-org/llama.cpp/pull/4889
+- **Fixing commit:** `f445c0e68cf8e1faca0b2aa8dfb9d48231cec301`
+- **Buggy commit:** `326b418b59b6d48d854c4461a2303e8ac0a311e6`
+- **Kind of state:** context shift (partial rotary)
+- **Symptom:** the K shift uses the head size instead of `n_rot`, so shifted keys are rotated
+  wrongly. The comment the PR cites reports Phi-2 gibberish, but with `main` and grouped
+  attention, not `llama-server`.
+- **Backend, model, flags:** CPU; Phi-1.5, 1.3B (unverified that it has the same partial rotary
+  and that a current GGUF loads in this build); `-c 512 -np 1`
+- **Steps:** generate past 512 tokens and compare with a run that never shifts.
+- **Reachable over HTTP:** yes, the server shifts context during a long completion.
+- **Checked:** at the bad commit, `build_phi2` passes `n_embd_head` to `llm_build_k_shift` but
+  rotates with `hparams.n_rot`; `server.cpp` calls `llama_kv_cache_seq_shift`.
+- **Confidence:** medium.
+
+### Candidate #20: context shift ignores the system prompt's length
+
+- **Issue link:** `none linked`
+- **Fixing PR link:** https://github.com/ggml-org/llama.cpp/pull/5195
+- **Fixing commit:** `e6f291d15844398f8326940fe5ad7f2e02b5aa56`
+- **Buggy commit:** `4003be0e5feef320f3707786f22722b73cff9356`
+- **Kind of state:** context shift with a shared system prompt
+- **Symptom:** the shift stops at `n_past` instead of system length plus `n_past`, leaving the
+  last cells unshifted. No report of wrong text was found (unverified); the PR says
+  "probably fixes".
+- **Backend, model, flags:** CPU; TinyLlama Q4_K_M (unverified); `-c 512 -np 1 -spf <file>`
+  (the file format at this commit is unverified)
+- **Steps:** with a system prompt set, generate past the context; compare with the fixed commit.
+- **Reachable over HTTP:** yes, `/completion`; the system prompt can also be sent as
+  `system_prompt`.
+- **Checked:** the range in `llama_kv_cache_seq_shift` in `server.cpp` at the bad commit.
+- **Confidence:** low.
+
+## Rejected
+
+Judged from the PR title and description, and from the diff or issue where the reason needs it.
+
+### Near misses (worth a second look if a criterion changes)
+
+| PR | Reason |
+|---|---|
+| [#31350](https://github.com/ggml-org/llama.cpp/pull/31350) restore spec checkpoint for long drafts | Wrong text is well documented, but reproduced only on Qwen3.5-4B and 27B, with CUDA and an MTP head. No model of 1.5B or less established |
+| [#20671](https://github.com/ggml-org/llama.cpp/pull/20671) checkpoint invalidation | Reported symptom is a 500 error. Silent wrong output is plausible but unverified |
+| [#13870](https://github.com/ggml-org/llama.cpp/pull/13870) KV shift for Qwen2-VL | Needs an M-RoPE vision model; none of 1.5B or less established |
+| [#10641](https://github.com/ggml-org/llama.cpp/pull/10641) speculative decoding with context shift | Issue #10547 reports decode errors and, sometimes, corrupted output. The corruption was not confirmed |
+
+### Crash, abort or error message, not wrong text
+
+[#33777](https://github.com/ggml-org/llama.cpp/pull/33777), [#18391](https://github.com/ggml-org/llama.cpp/pull/18391), [#23280](https://github.com/ggml-org/llama.cpp/pull/23280), [#24786](https://github.com/ggml-org/llama.cpp/pull/24786), [#25676](https://github.com/ggml-org/llama.cpp/pull/25676), [#21107](https://github.com/ggml-org/llama.cpp/pull/21107), [#17982](https://github.com/ggml-org/llama.cpp/pull/17982), [#20273](https://github.com/ggml-org/llama.cpp/pull/20273),
+[#19928](https://github.com/ggml-org/llama.cpp/pull/19928), [#19924](https://github.com/ggml-org/llama.cpp/pull/19924), [#16591](https://github.com/ggml-org/llama.cpp/pull/16591), [#14339](https://github.com/ggml-org/llama.cpp/pull/14339), [#14081](https://github.com/ggml-org/llama.cpp/pull/14081), [#13985](https://github.com/ggml-org/llama.cpp/pull/13985), [#15226](https://github.com/ggml-org/llama.cpp/pull/15226), [#13533](https://github.com/ggml-org/llama.cpp/pull/13533),
+[#10513](https://github.com/ggml-org/llama.cpp/pull/10513), [#14575](https://github.com/ggml-org/llama.cpp/pull/14575), [#9319](https://github.com/ggml-org/llama.cpp/pull/9319)
+
+### Only speed or cache reuse changes, or only draft quality
+
+[#30580](https://github.com/ggml-org/llama.cpp/pull/30580), [#30514](https://github.com/ggml-org/llama.cpp/pull/30514), [#30574](https://github.com/ggml-org/llama.cpp/pull/30574), [#32828](https://github.com/ggml-org/llama.cpp/pull/32828), [#28302](https://github.com/ggml-org/llama.cpp/pull/28302), [#28992](https://github.com/ggml-org/llama.cpp/pull/28992), [#30997](https://github.com/ggml-org/llama.cpp/pull/30997), [#26004](https://github.com/ggml-org/llama.cpp/pull/26004),
+[#24110](https://github.com/ggml-org/llama.cpp/pull/24110), [#21510](https://github.com/ggml-org/llama.cpp/pull/21510), [#22288](https://github.com/ggml-org/llama.cpp/pull/22288), [#19280](https://github.com/ggml-org/llama.cpp/pull/19280), [#29924](https://github.com/ggml-org/llama.cpp/pull/29924), [#28715](https://github.com/ggml-org/llama.cpp/pull/28715), [#30141](https://github.com/ggml-org/llama.cpp/pull/30141), [#32015](https://github.com/ggml-org/llama.cpp/pull/32015),
+[#32137](https://github.com/ggml-org/llama.cpp/pull/32137)
+
+### Not reachable here, or model too large
+
+| PR | Reason |
+|---|---|
+| [#30471](https://github.com/ggml-org/llama.cpp/pull/30471) | OpenCL backend only |
+| [#13113](https://github.com/ggml-org/llama.cpp/pull/13113) | Needs a BLAS build |
+| [#26756](https://github.com/ggml-org/llama.cpp/pull/26756), [#25588](https://github.com/ggml-org/llama.cpp/pull/25588), [#25521](https://github.com/ggml-org/llama.cpp/pull/25521) | DeepSeek V4 only |
+| [#29994](https://github.com/ggml-org/llama.cpp/pull/29994) | GLM and Qwen4 k-pool models only |
+| [#23468](https://github.com/ggml-org/llama.cpp/pull/23468) | `llama-completion`, not `llama-server` |
+
+### Other
+
+| PR | Reason |
+|---|---|
+| [#31913](https://github.com/ggml-org/llama.cpp/pull/31913) | Needs a NaN to appear first; no HTTP trigger |
+| [#31406](https://github.com/ggml-org/llama.cpp/pull/31406) | Not state-dependent |
+| [#19644](https://github.com/ggml-org/llama.cpp/pull/19644) | No wrong output reported; whether a stale graph was ever reused is unverified |
+| [#20279](https://github.com/ggml-org/llama.cpp/pull/20279) | The linked report is a processing loop, not wrong text |
+| [#14710](https://github.com/ggml-org/llama.cpp/pull/14710) | No state carried between requests found in the diff |
+| [#6835](https://github.com/ggml-org/llama.cpp/pull/6835) | Shared RNG; no effect on greedy decoding |
+
+## Verification output
+
+For each hash: `gh api repos/ggml-org/llama.cpp/commits/<hash> --jq <filter>`, where the filter
+prints `sha`, `parents`, committer date and subject. The full JSON is too long to include.
+
+```
+# #13 fix
+$ gh api repos/ggml-org/llama.cpp/commits/58a4a6b49ccc5a8915da562e8f384760c817d8d9
+sha:     58a4a6b49ccc5a8915da562e8f384760c817d8d9
+parents: 5a4afd80779ba51166b59986e61a0bfbb9e1a4c6
+date:    2026-11-15T08:05:10Z
+subject: server : clear slot cache when the global lora config changes (#30367)
+
+# #13 bad
+$ gh api repos/ggml-org/llama.cpp/commits/5a4afd80779ba51166b59986e61a0bfbb9e1a4c6
+sha:     5a4afd80779ba51166b59986e61a0bfbb9e1a4c6
+parents: 6d3568e31d4e4b1e4db4acb8f6ceaad0084932f3
+date:    2026-11-15T07:26:23Z
+subject: tests: Fail `test-backend-ops` and exit with error status 1 when missing and/or unsupported types and/or unsupported backends are provided in the command line (#30279)
+
+# #14 fix
+$ gh api repos/ggml-org/llama.cpp/commits/7c777fcd5dd4af7079e33390cf6a19c328a2666f
+sha:     7c777fcd5dd4af7079e33390cf6a19c328a2666f
+parents: e5ca3937c685d6e012ac4db40555d6ec100ff03c
+date:    2024-02-09T10:49:49Z
+subject: server : fix prompt caching for repeated prompts (#5420)
+
+# #14 bad
+$ gh api repos/ggml-org/llama.cpp/commits/e5ca3937c685d6e012ac4db40555d6ec100ff03c
+sha:     e5ca3937c685d6e012ac4db40555d6ec100ff03c
+parents: e4124c24775f2cb5b3d7acc93bf9dc5471c172ef
+date:    2024-02-09T10:48:06Z
+subject: llama : do not cap thread count when MoE on CPU (#5419)
+
+# #15 fix
+$ gh api repos/ggml-org/llama.cpp/commits/0ea069b87bd296c556824e57455433b6c0357340
+sha:     0ea069b87bd296c556824e57455433b6c0357340
+parents: f172de03f11465dc6c5a0fc3a22f8ec254c6832c
+date:    2024-01-13T17:31:26Z
+subject: server : fix prompt caching with system prompt (#4914)
+
+# #15 bad
+$ gh api repos/ggml-org/llama.cpp/commits/f172de03f11465dc6c5a0fc3a22f8ec254c6832c
+sha:     f172de03f11465dc6c5a0fc3a22f8ec254c6832c
+parents: 2d57de525541247132e354f561ff48775fba5d85
+date:    2024-01-13T16:47:38Z
+subject: llama : fix detokenization of non-special added-tokens (#4916)
+
+# #16 fix
+$ gh api repos/ggml-org/llama.cpp/commits/84d547554123a62e9ac77107cb20e4f6cc503af4
+sha:     84d547554123a62e9ac77107cb20e4f6cc503af4
+parents: be7c3034108473beda214fd1d7c98fd6a7a3bdf5
+date:    2025-03-13T17:08:07Z
+subject: llama : fix Gemma3 SWA KV cache shift (#12373)
+
+# #16 bad
+$ gh api repos/ggml-org/llama.cpp/commits/be7c3034108473beda214fd1d7c98fd6a7a3bdf5
+sha:     be7c3034108473beda214fd1d7c98fd6a7a3bdf5
+parents: e0dbec0bc6cd4b6230cda7a6ed1e9dac08d1600b
+date:    2025-03-13T11:34:54Z
+subject: arg : no n_predict = -2 for examples except for main and infill (#12364)
+
+# #17 fix
+$ gh api repos/ggml-org/llama.cpp/commits/db94854ff56549f62b84d2f31608259a9e5e0e9f
+sha:     db94854ff56549f62b84d2f31608259a9e5e0e9f
+parents: ac4cddeb0dbd778f650bf568f6f08344a06abe3a
+date:    2026-06-11T07:18:12Z
+subject: server : skip checkpoints beyond pos_next (#24411)
+
+# #17 bad
+$ gh api repos/ggml-org/llama.cpp/commits/ac4cddeb0dbd778f650bf568f6f08344a06abe3a
+sha:     ac4cddeb0dbd778f650bf568f6f08344a06abe3a
+parents: e95dae18d64ae4471d61a9dc87880a64e0e5c86e
+date:    2026-06-10T20:28:03Z
+subject: vendor : update LibreSSL to 4.3.2 (#24397)
+
+# #18 fix
+$ gh api repos/ggml-org/llama.cpp/commits/06a92a193a07afe445929607be9d5e4d033956fb
+sha:     06a92a193a07afe445929607be9d5e4d033956fb
+parents: a057897ad4e48e3df0354256e0cc80dadcb57595
+date:    2025-03-05T07:25:45Z
+subject: server : fix cache reuse logic (#12161)
+
+# #18 bad
+$ gh api repos/ggml-org/llama.cpp/commits/a057897ad4e48e3df0354256e0cc80dadcb57595
+sha:     a057897ad4e48e3df0354256e0cc80dadcb57595
+parents: 5bbe6a9fe9a8796a9389c85accec89dbc4d91e39
+date:    2025-03-05T05:30:31Z
+subject: llama : add xcframework build script (#11996)
+
+# #19 fix
+$ gh api repos/ggml-org/llama.cpp/commits/f445c0e68cf8e1faca0b2aa8dfb9d48231cec301
+sha:     f445c0e68cf8e1faca0b2aa8dfb9d48231cec301
+parents: 326b418b59b6d48d854c4461a2303e8ac0a311e6
+date:    2024-01-12T11:01:56Z
+subject: llama : fix llm_build_k_shift to use correct n_rot (#4889)
+
+# #19 bad
+$ gh api repos/ggml-org/llama.cpp/commits/326b418b59b6d48d854c4461a2303e8ac0a311e6
+sha:     326b418b59b6d48d854c4461a2303e8ac0a311e6
+parents: 1d118386fea031f01550f8cd47a5c86296e5333f
+date:    2024-01-12T05:59:57Z
+subject: Importance Matrix calculation (#4861)
+
+# #20 fix
+$ gh api repos/ggml-org/llama.cpp/commits/e6f291d15844398f8326940fe5ad7f2e02b5aa56
+sha:     e6f291d15844398f8326940fe5ad7f2e02b5aa56
+parents: 4003be0e5feef320f3707786f22722b73cff9356
+date:    2024-01-30T18:17:30Z
+subject: server : fix context shift (#5195)
+
+# #20 bad
+$ gh api repos/ggml-org/llama.cpp/commits/4003be0e5feef320f3707786f22722b73cff9356
+sha:     4003be0e5feef320f3707786f22722b73cff9356
+parents: fea4fd4ba7f6b754ac795387b275e1a014a77bde
+date:    2024-01-30T18:15:05Z
+subject: server : change deps.sh xxd files to string literals (#5221)
+```
