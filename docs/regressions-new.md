@@ -218,8 +218,8 @@ No llama.cpp source was patched. Order: #13, #16, #17, #18, #14; #15, #19 and #2
 |---|---|---|---|---|
 | #13 | bad | `5a4afd80779ba51166b59986e61a0bfbb9e1a4c6` | built | `4cd9ec82898d63c52fc7d0b95918f6be8e28686c89f2d60d09824346cb076c0b` |
 | #13 | fix | `58a4a6b49ccc5a8915da562e8f384760c817d8d9` | built | `7e233c1ad9d59c37b2fcf5660fe4bf8ea2e22b3f4b4cce5834512afe8d696de2` |
-| #16 | bad | `be7c3034108473beda214fd1d7c98fd6a7a3bdf5` | not built yet | |
-| #16 | fix | `84d547554123a62e9ac77107cb20e4f6cc503af4` | not built yet | |
+| #16 | bad | `be7c3034108473beda214fd1d7c98fd6a7a3bdf5` | built | `802d3b4014f5118ae294d1b769a086e4f14790fdd52aac710e80901a06e436c7` |
+| #16 | fix | `84d547554123a62e9ac77107cb20e4f6cc503af4` | built | `5c2c9e12c0e252b79993f2e0abb4a53c26331efba7066e3f4a5027207d769b77` |
 | #17 | bad | `ac4cddeb0dbd778f650bf568f6f08344a06abe3a` | not built yet | |
 | #17 | fix | `db94854ff56549f62b84d2f31608259a9e5e0e9f` | not built yet | |
 | #18 | bad | `a057897ad4e48e3df0354256e0cc80dadcb57595` | not built yet | |
@@ -248,6 +248,30 @@ No llama.cpp source was patched. Order: #13, #16, #17, #18, #14; #15, #19 and #2
   "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
   "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_OPENSSL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF",
   "binary_sha256": "7e233c1ad9d59c37b2fcf5660fe4bf8ea2e22b3f4b4cce5834512afe8d696de2"
+}
+```
+
+#16 bad — `engines/be7c30341084/cpu/build-info.json`:
+
+```json
+{
+  "commit": "be7c3034108473beda214fd1d7c98fd6a7a3bdf5",
+  "backend": "cpu",
+  "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_SERVER_SSL=OFF -DLLAMA_CURL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF",
+  "binary_sha256": "802d3b4014f5118ae294d1b769a086e4f14790fdd52aac710e80901a06e436c7"
+}
+```
+
+#16 fix — `engines/84d547554123/cpu/build-info.json`:
+
+```json
+{
+  "commit": "84d547554123a62e9ac77107cb20e4f6cc503af4",
+  "backend": "cpu",
+  "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_SERVER_SSL=OFF -DLLAMA_CURL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF",
+  "binary_sha256": "5c2c9e12c0e252b79993f2e0abb4a53c26331efba7066e3f4a5027207d769b77"
 }
 ```
 

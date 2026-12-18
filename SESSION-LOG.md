@@ -6,7 +6,7 @@ Newest entry first. Add one entry per session and name the agent that did the wo
 
 **Done**
 - Builds with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a time; hashes
-  extracted from `docs/regressions-new.md` by script. #13 bad and fix built. Results and every
+  extracted from `docs/regressions-new.md` by script. #13 and #16, bad and fix, built. Results and every
   `build-info.json` are in the "Build status" section.
 - #13 recipe from `tools/server/tests/unit/test_lora.py::test_lora_global_change_clears_slot_cache`
   at the fix commit, added to the #13 entry.
@@ -18,7 +18,7 @@ Newest entry first. Add one entry per session and name the agent that did the wo
   the doc had `ggml-org/stories15M_MOE`. Both repos report identical LFS hashes.
 - All downloaded hashes match the LFS sha256 that Hugging Face reports.
 
-**Next** — the remaining builds (#16, #17, #18, #14); repro scripts wait for Shiva's PR #6.
+**Next** — the remaining builds (#17, #18, #14); repro scripts wait for Shiva's PR #6.
 
 ## 2026-12-18 — T7 steps 1–3, new regression candidates — *Claude Code (Sonnet 5.5)*
 
