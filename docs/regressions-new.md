@@ -222,8 +222,8 @@ No llama.cpp source was patched. Order: #13, #16, #17, #18, #14; #15, #19 and #2
 | #16 | fix | `84d547554123a62e9ac77107cb20e4f6cc503af4` | built | `5c2c9e12c0e252b79993f2e0abb4a53c26331efba7066e3f4a5027207d769b77` |
 | #17 | bad | `ac4cddeb0dbd778f650bf568f6f08344a06abe3a` | built | `110d62596695226459e9809ec19a25bfc92ab50b50cc7378a3b1fee2de093eb1` |
 | #17 | fix | `db94854ff56549f62b84d2f31608259a9e5e0e9f` | built | `1fb6c9ba06e2cacd384807d35e6cce481c6d678270986f073f86641f4066016c` |
-| #18 | bad | `a057897ad4e48e3df0354256e0cc80dadcb57595` | not built yet | |
-| #18 | fix | `06a92a193a07afe445929607be9d5e4d033956fb` | not built yet | |
+| #18 | bad | `a057897ad4e48e3df0354256e0cc80dadcb57595` | built | `71627dbaa4497d4fdf317010b77e188be0620efaec88550c8c14399d5d12e3dd` |
+| #18 | fix | `06a92a193a07afe445929607be9d5e4d033956fb` | built | `267450bbf0467d97b9e73f9d9ac4c920e067c0e67d560f33c95a3565c805d7b3` |
 | #14 | bad | `e5ca3937c685d6e012ac4db40555d6ec100ff03c` | not built yet | |
 | #14 | fix | `7c777fcd5dd4af7079e33390cf6a19c328a2666f` | not built yet | |
 
@@ -296,6 +296,30 @@ No llama.cpp source was patched. Order: #13, #16, #17, #18, #14; #15, #19 and #2
   "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
   "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_OPENSSL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF",
   "binary_sha256": "1fb6c9ba06e2cacd384807d35e6cce481c6d678270986f073f86641f4066016c"
+}
+```
+
+#18 bad — `engines/a057897ad4e4/cpu/build-info.json`:
+
+```json
+{
+  "commit": "a057897ad4e48e3df0354256e0cc80dadcb57595",
+  "backend": "cpu",
+  "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_SERVER_SSL=OFF -DLLAMA_CURL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF",
+  "binary_sha256": "71627dbaa4497d4fdf317010b77e188be0620efaec88550c8c14399d5d12e3dd"
+}
+```
+
+#18 fix — `engines/06a92a193a07/cpu/build-info.json`:
+
+```json
+{
+  "commit": "06a92a193a07afe445929607be9d5e4d033956fb",
+  "backend": "cpu",
+  "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_SERVER_SSL=OFF -DLLAMA_CURL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF",
+  "binary_sha256": "267450bbf0467d97b9e73f9d9ac4c920e067c0e67d560f33c95a3565c805d7b3"
 }
 ```
 
