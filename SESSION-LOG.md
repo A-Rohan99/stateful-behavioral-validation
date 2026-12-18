@@ -6,8 +6,8 @@ Newest entry first. Add one entry per session and name the agent that did the wo
 
 **Done**
 - Builds with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a time; hashes
-  extracted from `docs/regressions-new.md` by script. #13, #16, #17 and #18, bad and fix, built. Results and every
-  `build-info.json` are in the "Build status" section.
+  extracted from `docs/regressions-new.md` by script. All 10 commits of #13, #16, #17, #18
+  and #14 built; none failed. Results and every `build-info.json` are in "Build status".
 - #13 recipe from `tools/server/tests/unit/test_lora.py::test_lora_global_change_clears_slot_cache`
   at the fix commit, added to the #13 entry.
 - Models downloaded to `models/` and hashed with `sha256sum`: stories15M_MOE F16 and its LoRA,
@@ -17,8 +17,14 @@ Newest entry first. Add one entry per session and name the agent that did the wo
 - The upstream #13 test uses `ggml-org-dev/stories15M_MOE` and no `--lora-init-without-apply`;
   the doc had `ggml-org/stories15M_MOE`. Both repos report identical LFS hashes.
 - All downloaded hashes match the LFS sha256 that Hugging Face reports.
+- #14 (2024) builds CMake target `server`; the script installs it as `bin/llama-server`. Its
+  `--help` (`docs/regressions-new/help/14-*.txt`) accepts only `--parallel`, `--ctx-size`,
+  `--threads` and `--batch-size` of the flags `AGENTS.md` requires.
+- Shiva's PR #6 is merged upstream (`f23fdff`); this branch is not rebased on it.
+- `gh pr edit` fails with a Projects (classic) GraphQL error; the PR body was set with
+  `gh api -X PATCH .../pulls/15 -F body=@<file>` instead.
 
-**Next** — the remaining builds (#14); repro scripts wait for Shiva's PR #6.
+**Next** — builds of #15, #19, #20; then repro scripts on top of the merged PR #6.
 
 ## 2026-12-18 — T7 steps 1–3, new regression candidates — *Claude Code (Sonnet 5.5)*
 

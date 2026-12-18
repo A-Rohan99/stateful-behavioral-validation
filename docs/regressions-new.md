@@ -224,8 +224,8 @@ No llama.cpp source was patched. Order: #13, #16, #17, #18, #14; #15, #19 and #2
 | #17 | fix | `db94854ff56549f62b84d2f31608259a9e5e0e9f` | built | `1fb6c9ba06e2cacd384807d35e6cce481c6d678270986f073f86641f4066016c` |
 | #18 | bad | `a057897ad4e48e3df0354256e0cc80dadcb57595` | built | `71627dbaa4497d4fdf317010b77e188be0620efaec88550c8c14399d5d12e3dd` |
 | #18 | fix | `06a92a193a07afe445929607be9d5e4d033956fb` | built | `267450bbf0467d97b9e73f9d9ac4c920e067c0e67d560f33c95a3565c805d7b3` |
-| #14 | bad | `e5ca3937c685d6e012ac4db40555d6ec100ff03c` | not built yet | |
-| #14 | fix | `7c777fcd5dd4af7079e33390cf6a19c328a2666f` | not built yet | |
+| #14 | bad | `e5ca3937c685d6e012ac4db40555d6ec100ff03c` | built | `e712a2d95e0d295cb8443a5894e0a56af23f707d2b000367d203e0b35c40d328` |
+| #14 | fix | `7c777fcd5dd4af7079e33390cf6a19c328a2666f` | built | `51e9b3577f35ade6a02c73b7c5eb3afdeb3e3053ae833dca9ce186d728ab2700` |
 
 #13 bad — `engines/5a4afd80779b/cpu/build-info.json`:
 
@@ -322,6 +322,43 @@ No llama.cpp source was patched. Order: #13, #16, #17, #18, #14; #15, #19 and #2
   "binary_sha256": "267450bbf0467d97b9e73f9d9ac4c920e067c0e67d560f33c95a3565c805d7b3"
 }
 ```
+
+#14 bad — `engines/e5ca3937c685/cpu/build-info.json`:
+
+```json
+{
+  "commit": "e5ca3937c685d6e012ac4db40555d6ec100ff03c",
+  "backend": "cpu",
+  "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_CUBLAS=OFF -DLLAMA_VULKAN=OFF",
+  "binary_sha256": "e712a2d95e0d295cb8443a5894e0a56af23f707d2b000367d203e0b35c40d328"
+}
+```
+
+#14 fix — `engines/7c777fcd5dd4/cpu/build-info.json`:
+
+```json
+{
+  "commit": "7c777fcd5dd4af7079e33390cf6a19c328a2666f",
+  "backend": "cpu",
+  "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_CUBLAS=OFF -DLLAMA_VULKAN=OFF",
+  "binary_sha256": "51e9b3577f35ade6a02c73b7c5eb3afdeb3e3053ae833dca9ce186d728ab2700"
+}
+```
+
+### `--help` of the 2024 builds
+
+Full output of `engines/<sha12>/cpu/bin/llama-server --help` (stdout and stderr), saved under
+`docs/regressions-new/help/`. Each binary exited with status 0. The table checks the flags that
+`AGENTS.md` requires (plus `--n-gpu-layers`) against each file; this was computed, not typed.
+
+| File | Lines | Required flags present | Absent |
+|---|---|---|---|
+| `14-bad.txt` | 46 | `--parallel`, `--ctx-size`, `--threads`, `--batch-size` | `--flash-attn`, `--fit`, `--kv-unified`, `--no-kv-unified`, `--cache-ram`, `--cache-prompt`, `--no-cache-prompt`, `--ctx-checkpoints`, `--gpu-layers`, `--n-gpu-layers`, `--device`, `--ubatch-size`, `--cache-type-k`, `--cache-type-v`, `--cache-idle-slots`, `--no-cache-idle-slots`, `--context-shift`, `--no-context-shift`, `--cache-reuse`, `--checkpoint-min-step`, `--swa-full`, `--log-verbosity` |
+| `14-fix.txt` | 46 | `--parallel`, `--ctx-size`, `--threads`, `--batch-size` | `--flash-attn`, `--fit`, `--kv-unified`, `--no-kv-unified`, `--cache-ram`, `--cache-prompt`, `--no-cache-prompt`, `--ctx-checkpoints`, `--gpu-layers`, `--n-gpu-layers`, `--device`, `--ubatch-size`, `--cache-type-k`, `--cache-type-v`, `--cache-idle-slots`, `--no-cache-idle-slots`, `--context-shift`, `--no-context-shift`, `--cache-reuse`, `--checkpoint-min-step`, `--swa-full`, `--log-verbosity` |
+
+`--n-gpu-layers` is likely absent only because this is a CPU build (unverified).
 
 ## Models
 

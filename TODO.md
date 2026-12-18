@@ -7,8 +7,8 @@ Full specifications are in `docs/tasks/`.
 - [ ] T3 (Abhiram): stateful probes P1–P5 and state-free replay — built and accepted in
       draft PR #4, awaiting review
 - [ ] T7 (Rohan): new regressions — 8 candidates in `docs/regressions-new.md`, list approved;
-      building #13, #16, #17, #18, #14 (status in that file), then #15, #19, #20;
-      repro scripts wait for PR #6
+      #13, #16, #17, #18, #14 built (status in that file); #15, #19, #20 next;
+      repro scripts next (PR #6 is merged)
 - [x] T2 (Shiva): catalogue of historical state-dependent llama.cpp regressions, with at
       least two buggy/fixed commit pairs built
 
