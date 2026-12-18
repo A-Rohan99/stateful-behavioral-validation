@@ -2,6 +2,24 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-18 — T7 step 4, builds and models — *Claude Code (Opus 5.5)*
+
+**Done**
+- Builds with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a time; hashes
+  extracted from `docs/regressions-new.md` by script. #13 bad and fix built. Results and every
+  `build-info.json` are in the "Build status" section.
+- #13 recipe from `tools/server/tests/unit/test_lora.py::test_lora_global_change_clears_slot_cache`
+  at the fix commit, added to the #13 entry.
+- Models downloaded to `models/` and hashed with `sha256sum`: stories15M_MOE F16 and its LoRA,
+  Gemma 3 1B Q8_0; TinyLlama Q4_K_M re-hashed. Table in "Models". `scripts/models.tsv` unchanged.
+
+**Found**
+- The upstream #13 test uses `ggml-org-dev/stories15M_MOE` and no `--lora-init-without-apply`;
+  the doc had `ggml-org/stories15M_MOE`. Both repos report identical LFS hashes.
+- All downloaded hashes match the LFS sha256 that Hugging Face reports.
+
+**Next** — the remaining builds (#16, #17, #18, #14); repro scripts wait for Shiva's PR #6.
+
 ## 2026-12-18 — T7 steps 1–3, new regression candidates — *Claude Code (Sonnet 5.5)*
 
 **Done**

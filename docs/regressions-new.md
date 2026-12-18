@@ -1,8 +1,8 @@
 # New llama.cpp stateful regression candidates (T7)
 
 Candidates #13–#20, found on 2026-12-18 in addition to #1–#12 in `regressions.md`.
-**Nothing here has been built or reproduced.** Each entry rests on the merged PR, its linked
-issue and the source at the buggy commit.
+**Nothing here has been reproduced**; build results are under "Build status". Each entry
+rests on the merged PR, its linked issue and the source at the buggy commit.
 
 - Bad commit = the only parent of the fix commit. Both come from `gh api`; the output is at
   the end of this file. A script filled in the hashes.
@@ -56,6 +56,32 @@ Suggested build order: #13, #14, #16, #18, then the rest. #20 is the weakest.
   assigns the global LoRA config to the slot without clearing its prompt.
 - **Related:** #9 is the same theme through the RAM prompt cache; `--cache-ram 0` keeps them apart.
 - **Confidence:** high; reproduced by the reporter, not by us.
+- **Recipe (upstream's regression test):** `tools/server/tests/unit/test_lora.py::test_lora_global_change_clears_slot_cache`
+  at fix commit `58a4a6b49ccc5a8915da562e8f384760c817d8d9`, read with
+  `gh api 'repos/ggml-org/llama.cpp/contents/tools/server/tests/unit/test_lora.py?ref=58a4a6b49ccc5a8915da562e8f384760c817d8d9'`.
+  The test was added by the fix, so it does not exist at the bad commit.
+  - *Server* (`ServerPreset.stories15m_moe()` in `tools/server/tests/utils.py` at the same commit,
+    plus the test's settings): `--hf-repo ggml-org-dev/stories15M_MOE --hf-file stories15M_MOE-F16.gguf`,
+    `--lora moe_shakespeare15M.gguf` (from `https://huggingface.co/ggml-org-dev/stories15M_MOE/resolve/main/moe_shakespeare15M.gguf`),
+    `--ctx-size 2048 --batch-size 1024 --parallel 1 --n-predict 64 --temp 0.0 --seed 42 --cache-ram 0`.
+    The test does not pass `--lora-init-without-apply`; it sets the scale over HTTP before every
+    step. The other arguments are the `ServerProcess` defaults in `utils.py`. `ggml-org-dev/stories15M_MOE`
+    is a different repo from the one in the entry above, but Hugging Face reports the same LFS
+    sha256 for both GGUF files in both repos (see Models).
+  - *Prompt:* `"Look in thy glass and tell the face thou viewest, now is the time that face should form another, whose fresh repair if now thou not renewest, thou dost beguile the world, unbless some mother."`
+  - *Each completion:* `POST /completion` with `{"prompt": P, "cache_prompt": <bool>, "temperature": 0.0, "seed": 42, "n_predict": 16}`,
+    plus `"lora"` where noted. The global scale is set with `POST /lora-adapters` and `[{"id": 0, "scale": s}]`.
+  - *Steps and assertions, in order:*
+    1. scale 0.0, `cache_prompt: false` → `expected_zero`; scale 1.0, `cache_prompt: false` →
+       `expected_one`; assert `expected_zero != expected_one`.
+    2. scale 0.0, `cache_prompt: true` → assert `timings.cache_n == 0` and `content == expected_zero`.
+    3. scale 1.0, `cache_prompt: true` → assert `timings.cache_n == 0` and `content == expected_one`.
+       This step matches the issue's symptom (a scale change between two requests without
+       `lora`). That the bad commit fails here is expected but unverified: we have not run it.
+    4. same request again → assert `timings.cache_n > 0` (an unchanged config keeps the cache).
+    5. request with `"lora": [{"id": 0, "scale": 0.0}]` → assert `cache_n == 0` and
+       `content == expected_zero`; then without `lora` → assert `cache_n == 0` and
+       `content == expected_one`.
 
 ### Candidate #14: a repeated prompt re-decodes its last token on top of itself
 
@@ -181,6 +207,70 @@ Suggested build order: #13, #14, #16, #18, then the rest. #20 is the weakest.
   `system_prompt`.
 - **Checked:** the range in `llama_kv_cache_seq_shift` in `server.cpp` at the bad commit.
 - **Confidence:** low.
+
+## Build status
+
+Each commit was built on 2026-12-18 with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a
+time, on WSL2 (Linux 6.6.87.2). The hashes were extracted from this file by a script.
+No llama.cpp source was patched. Order: #13, #16, #17, #18, #14; #15, #19 and #20 come later.
+
+| # | Side | Commit | Result | `binary_sha256` |
+|---|---|---|---|---|
+| #13 | bad | `5a4afd80779ba51166b59986e61a0bfbb9e1a4c6` | built | `4cd9ec82898d63c52fc7d0b95918f6be8e28686c89f2d60d09824346cb076c0b` |
+| #13 | fix | `58a4a6b49ccc5a8915da562e8f384760c817d8d9` | built | `7e233c1ad9d59c37b2fcf5660fe4bf8ea2e22b3f4b4cce5834512afe8d696de2` |
+| #16 | bad | `be7c3034108473beda214fd1d7c98fd6a7a3bdf5` | not built yet | |
+| #16 | fix | `84d547554123a62e9ac77107cb20e4f6cc503af4` | not built yet | |
+| #17 | bad | `ac4cddeb0dbd778f650bf568f6f08344a06abe3a` | not built yet | |
+| #17 | fix | `db94854ff56549f62b84d2f31608259a9e5e0e9f` | not built yet | |
+| #18 | bad | `a057897ad4e48e3df0354256e0cc80dadcb57595` | not built yet | |
+| #18 | fix | `06a92a193a07afe445929607be9d5e4d033956fb` | not built yet | |
+| #14 | bad | `e5ca3937c685d6e012ac4db40555d6ec100ff03c` | not built yet | |
+| #14 | fix | `7c777fcd5dd4af7079e33390cf6a19c328a2666f` | not built yet | |
+
+#13 bad — `engines/5a4afd80779b/cpu/build-info.json`:
+
+```json
+{
+  "commit": "5a4afd80779ba51166b59986e61a0bfbb9e1a4c6",
+  "backend": "cpu",
+  "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_OPENSSL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF",
+  "binary_sha256": "4cd9ec82898d63c52fc7d0b95918f6be8e28686c89f2d60d09824346cb076c0b"
+}
+```
+
+#13 fix — `engines/58a4a6b49ccc/cpu/build-info.json`:
+
+```json
+{
+  "commit": "58a4a6b49ccc5a8915da562e8f384760c817d8d9",
+  "backend": "cpu",
+  "compiler": "c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake_args": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_OPENSSL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF",
+  "binary_sha256": "7e233c1ad9d59c37b2fcf5660fe4bf8ea2e22b3f4b4cce5834512afe8d696de2"
+}
+```
+
+## Models
+
+Downloaded on 2026-12-18 with `curl --fail -L https://huggingface.co/<repo>/resolve/<revision>/<filename>`
+into `models/` (not in git). We computed each sha256 with `sha256sum`. `scripts/models.tsv` is unchanged.
+
+| Repo | Revision | Filename | sha256 | Used by |
+|---|---|---|---|---|
+| ggml-org/stories15M_MOE | `b6dd737497465570b5f5e962dbc9d9454ed1e0eb` | `stories15M_MOE-F16.gguf` | `1240dfc1957df9f3550dd6c1d9e64b466fc2f452d8bc34bd4e45e1a1e2ca6055` | #13 |
+| ggml-org/stories15M_MOE | `b6dd737497465570b5f5e962dbc9d9454ed1e0eb` | `moe_shakespeare15M.gguf` (LoRA) | `d1e0617d7e10de960639d18a4620ec8c6bb56343f45692830d3634a1a3e1fe1a` | #13 |
+| ggml-org/gemma-3-1b-it-GGUF | `f9c28bcd85737ffc5aef028638d3341d49869c27` | `gemma-3-1b-it-Q8_0.gguf` | `b205840c5dcef55078e37d344677869a714ffd42a4ae448c48dcfb52e4bb10d5` | #16, #17 |
+| TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF | `52e7645ba7c309695bec7ac98f4f005b139cf465` | `tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf` | `9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0` | #14, #18 |
+
+- **stories15M_MOE revision:** the `sha` of `main` that the Hugging Face API returned
+  (`https://huggingface.co/api/models/ggml-org/stories15M_MOE`, last modified 2024-08-05). The
+  #13 upstream test downloads from `ggml-org-dev/stories15M_MOE` instead (`main`, which was
+  `b79d85fd44cb281d525c0f75e79b522b9fdf714b` on 2026-12-18). The API (`?blobs=true`) reports the
+  same LFS sha256 for both files in both repos, and our hashes match them.
+- **Gemma 3 1B revision:** given by the project lead. Q8_0 was chosen out of Q4_K_M, Q8_0 and
+  f16. Our hash matches the LFS sha256 that the API reports at that revision.
+- **TinyLlama:** the file was already in `models/`. Its hash matches the row in `scripts/models.tsv`.
 
 ## Rejected
 
