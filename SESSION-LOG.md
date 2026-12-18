@@ -2,7 +2,7 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
-## 2026-12-18 — T7 step 5, repro #13 — *Claude Code (Opus 5.5)*
+## 2026-12-18 — T7 step 5, repro #13 and #16 — *Claude Code (Opus 5.5)*
 
 **Done**
 - Merged `upstream/main` (`f23fdff`, PR #6) into `feat/new-regressions`; `SESSION-LOG.md`
@@ -10,14 +10,22 @@ Newest entry first. Add one entry per session and name the agent that did the wo
 - `regressions/13/repro.py`: the recipe from upstream's `test_lora.py`, on `common.py`
   unchanged; margin side with `greedy_params()` and seed 42, state-free baselines, step-4
   healthy control, and a separate test-exact side. 3 runs each on bad and fix.
+- `regressions/16/repro.py`: context shift on Gemma 3 1B Q8_0 with a commit-compatible argv
+  (10 modern flags dropped; listed in the doc). Turn 2 reuses the kept tokens after one logged
+  shift; state-free replay; healthy control reusing unshifted KV.
 
 **Found**
 - #13 is **not reproduced** on the pre-declared side (step 3): 0/3 bad, 0/3 fix.
 - Step 2 diverges 3/3 on bad (`cache_n` 46, scale-1 KV reused at scale 0) and 0/3 on fix;
   step 5b likewise. Both are post-hoc, not the verdict. The upstream test fails 5 assertions
   on bad and passes on fix (3/3 each).
+- #16 is **not reproduced** by the T6 rule: bad 3/3 (idx 0, margins 2.97/2.38) but fix also 3/3
+  (idx 5, margins 0.07/0.24, pre-divergence diff 0.51). Control 0/3 on both. A state-free replay
+  is not equivalent after any context shift, so this method cannot separate the bug from a
+  correct shift. Both sides generate degenerate text.
+- The 2025-03 server reports no `timings.cache_n`; reuse recorded as derived from `prompt_n`.
 
-**Next** — #16, then #17.
+**Next** — #17.
 
 ## 2026-12-18 — T7 step 4, builds and models — *Claude Code (Opus 5.5)*
 

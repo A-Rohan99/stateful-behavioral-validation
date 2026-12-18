@@ -276,6 +276,73 @@ Commands:
 uv run python -m regressions.13.repro --server-bin engines/5a4afd80779b/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13/buggy.json --runs 3
 uv run python -m regressions.13.repro --server-bin engines/58a4a6b49ccc/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13/fixed.json --runs 3
 ```
+### #16 — verdict: **not reproduced** by the T6 rule (bad 3/3, fix also 3/3)
+
+Gemma 3 1B Q8_0, ctx 512, one slot. Turn 1 is 480 prompt tokens plus 64 generated
+(`ignore_eos`), so the server shifts once during generation. Every run of both commits logged
+exactly one shift, `n_keep = 1, n_left = 510, n_discard = 255`. Turn 2 is the 288 kept tokens
+plus a 14-token suffix (302), with `cache_prompt: true`. The stateful side is turn 2's 128
+tokens; the state-free side is a fresh server given the same 302 ids with caching off.
+
+- Bad: diverges at token 0 in 3/3, with large margins on both sides (`2.9741` / `2.3787`).
+- Fix: also diverges in 3/3, at token 5, with thin margins (`0.0695` / `0.2421`) and a largest
+  same-token logprob difference of `0.5053` before that.
+- Healthy control (the kept tokens sent first with no shift, then the same turn 2 reusing
+  unshifted KV): `0/3` on both commits, difference `0`. Cache reuse by itself is exact.
+- Why the fix diverges too: after a shift, the kept tokens' K and V were computed while those
+  tokens could still see the 255 discarded ones, and a replay cannot reproduce that. So for
+  context shift the state-free replay is not equivalent even when the shift is correct, and this
+  method cannot separate the bug from a correct shift. The bad commit diverges earlier and with
+  far larger margins, but the T6 rule needs 0/3 on the fix, so this is recorded as not reproduced.
+- The text on both sides is degenerate (`**\n\n` repeated), so the prompt is a poor test.
+  Nothing was changed after seeing the results.
+- The server reports no `timings.cache_n` at these commits. Reuse is recorded as
+  `cache_n_derived_from_prompt_n` = prompt length − `prompt_n`: 288 of 302 in turn 2, and 289
+  in the control.
+
+**Exact argv** (bad commit, run 1; the fix differs only in the binary path; the port and the
+temporary slot directory change per run; no `LLAMA_*`/`GGML_*` variables were set, so none were
+stripped):
+
+```
+engines/be7c30341084/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --host 127.0.0.1 --port <free port> --parallel 1 --ctx-size 512 --gpu-layers 0 --device none --threads 8 --batch-size 512 --ubatch-size 512 --cache-type-k f16 --cache-type-v f16 --cache-reuse 0 --slot-save-path <tmp dir> --log-verbosity 4
+```
+
+**Modern flags dropped** (from `AGENTS.md`'s list; checked against this build's `--help`):
+
+| Flag | Why |
+|---|---|
+| `--fit` | absent at this commit |
+| `--kv-unified / --no-kv-unified` | absent at this commit |
+| `--cache-ram` | absent; this build has no RAM prompt cache |
+| `--cache-prompt / --no-cache-prompt` | absent; cache_prompt is set per request |
+| `--ctx-checkpoints` | absent at this commit |
+| `--checkpoint-min-step` | absent at this commit |
+| `--cache-idle-slots / --no-cache-idle-slots` | absent at this commit |
+| `--context-shift` | absent; context shift is on by default (--no-context-shift not passed) |
+| `--swa-full` | absent at this commit |
+| `--flash-attn on|off` | takes no value here (-fa enables); omitted, so flash attention is off |
+
+**Bad `be7c3034108473beda214fd1d7c98fd6a7a3bdf5`** (binary `802d3b4014f5118a…`, model `b205840c5dcef550…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Stateful turn 2 vs state-free (verdict side)** | `3/3` | idx `0` (`236743` vs `1018`) | `2.9741` / `2.3787` | null |
+| Healthy control: reuse without shift vs state-free | `0/3` | — | — | `0` |
+
+**Fix `84d547554123a62e9ac77107cb20e4f6cc503af4`** (binary `5c2c9e12c0e252b7…`, model `b205840c5dcef550…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Stateful turn 2 vs state-free (verdict side)** | `3/3` | idx `5` (`107` vs `108`) | `0.0695` / `0.2421` | `0.5053` |
+| Healthy control: reuse without shift vs state-free | `0/3` | — | — | `0` |
+
+Commands:
+
+```
+uv run python -m regressions.16.repro --server-bin engines/be7c30341084/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16/buggy.json --runs 3
+uv run python -m regressions.16.repro --server-bin engines/84d547554123/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16/fixed.json --runs 3
+```
 
 ## Build status
 
