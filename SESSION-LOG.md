@@ -2,6 +2,18 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-18 — T4 verdicts, step 1 — *Codex*
+
+**Done**
+- Added pure verdict, calibration and group rate functions after merging the clarified T4 rules.
+- Wrote 33 synthetic test cases covering all outcomes, calibration filtering and pooling, and the
+  one-sided Fisher test with Bonferroni correction. The focused suite passed with `33 passed`.
+- The full check passed with `424 passed, 2 deselected` once loopback sockets were enabled for the
+  existing fake-server tests. The first run was blocked by the sandbox's socket restriction.
+
+**Incomplete**
+- CLI and T3 record integration are pending the T3 merge and the project lead's go-ahead.
+
 ## 2026-12-16 — PR #2 review fixes — *Antigravity*
 
 **Done**

@@ -13,6 +13,8 @@ Full specifications are in `docs/tasks/`.
 - [ ] T6 (Shiva, after T2): reproduce historical regressions on buggy and fixed commits
 - [ ] T4: baseline statistics, discriminator, report generator, negative controls, model bit
       flips
+  - [x] Codex step 1: pure verdict and calibration functions with synthetic tests.
+  - [ ] Codex step 2: wire `sbv verdict` to T3 records after PR #4 merges.
 
 ## Later
 

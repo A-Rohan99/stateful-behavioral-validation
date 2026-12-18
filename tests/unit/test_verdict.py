@@ -1,0 +1,353 @@
+"""T4 verdicts and calibration on synthetic generations."""
+
+from dataclasses import replace
+from hashlib import sha256
+from itertools import islice
+
+import pytest
+
+from sbv.verdict import (
+    Calibration,
+    CalibrationError,
+    Generation,
+    Group,
+    Outcome,
+    Pair,
+    Server,
+    Side,
+    fit_calibration,
+    judge_pair,
+    judge_pairs,
+)
+
+CPU_A = Server("cpu", {"flash_attn": "off", "cache_type_k": "f16", "cache_type_v": "f16"})
+CPU_B = Server("cpu", {**CPU_A.settings, "flash_attn": "on"})
+GROUP = Group("P3", "cross_config", ("a", "b"))
+BAND = Calibration(delta=0.25, delta_prompts=20, divergent_prompts=0, prompts=20)
+TOP_A = ((10, -0.5), (20, -0.75), (30, -1.0))
+TOP_B = ((20, -0.5), (10, -0.625))
+BASE = Generation((1, 2), {"n_predict": 3, "seed": 42}, (9, 10, 11), (-0.5, -0.5, -0.5))
+
+
+def pair(case_id: str = "probe") -> Pair:
+    generation = (
+        BASE if case_id == "probe" else replace(BASE, prompt_tokens=tuple(case_id.encode()))
+    )
+    return Pair(
+        GROUP,
+        case_id,
+        CPU_A,
+        CPU_B,
+        Side(f"a:{case_id}", generation),
+        Side(f"b:{case_id}", generation),
+    )
+
+
+def same_tokens(pair_: Pair, difference: float) -> Pair:
+    assert pair_.b.generation is not None
+    result = replace(pair_.b.generation, logprobs=(-0.5 - difference, -0.5, -0.5))
+    return replace(pair_, b=replace(pair_.b, generation=result))
+
+
+def divergent(pair_: Pair, *, first: bool = False) -> Pair:
+    assert pair_.a.generation is not None and pair_.b.generation is not None
+    a = replace(pair_.a.generation, top_logprobs=(TOP_A, TOP_A))
+    b = replace(
+        pair_.b.generation,
+        tokens=(20, 20, 33) if first else (9, 20, 33),
+        top_logprobs=(TOP_B, TOP_B),
+    )
+    return replace(pair_, a=replace(pair_.a, generation=a), b=replace(pair_.b, generation=b))
+
+
+def fitting_pairs(count: int) -> list[Pair]:
+    # Bit 4 of the first byte is the parity bit of the first hexadecimal digit.
+    fitting = (
+        f"case-{i}" for i in range(count * 5) if not sha256(f"case-{i}".encode()).digest()[0] & 16
+    )
+    return [pair(case_id) for case_id in islice(fitting, count)]
+
+
+@pytest.mark.parametrize("fault", ["record_error", "missing_side", "missing_evidence"])
+def test_error_precedes_input_mismatch(fault: str) -> None:
+    a = pair().a
+    if fault == "record_error":
+        a = replace(a, error="failed to complete")
+    elif fault == "missing_side":
+        a = replace(a, generation=None)
+    else:
+        a = replace(a, generation=replace(BASE, logprobs=(None, -0.5, -0.5)))
+    b = replace(pair().b, generation=replace(BASE, prompt_tokens=(99,)))
+    verdict = judge_pair(replace(pair(), a=a, b=b), BAND)
+    assert (verdict.outcome, verdict.reason) == (Outcome.ERROR, fault)
+
+
+@pytest.mark.parametrize(
+    "generation",
+    [
+        replace(BASE, prompt_tokens=(3,)),
+        replace(BASE, request={"n_predict": 4, "seed": 42}),
+        replace(BASE, request={"n_predict": 3, "seed": 43}),
+    ],
+    ids=["prompt_tokens", "n_predict", "seed"],
+)
+def test_input_mismatch_precedes_unstable(generation: Generation) -> None:
+    sample = pair()
+    b = replace(sample.b, generation=generation, repeats=(replace(BASE, tokens=(1, 2, 3)),))
+    verdict = judge_pair(replace(sample, b=b), BAND)
+    assert verdict.outcome == Outcome.INPUT_MISMATCH
+    assert verdict.reason in {"prompt_tokens", "request_parameters"}
+
+
+@pytest.mark.parametrize(
+    "repeat",
+    [replace(BASE, tokens=(9, 10, 12)), replace(BASE, logprobs=(-0.5000000000000001, -0.5, -0.5))],
+    ids=["token_id", "exact_chosen_logprob"],
+)
+def test_unstable_repeat(repeat: Generation) -> None:
+    sample = pair()
+    verdict = judge_pair(replace(sample, a=replace(sample.a, repeats=(repeat,))), BAND)
+    assert (verdict.outcome, verdict.reason) == (Outcome.UNSTABLE, "repeat_disagrees")
+
+
+def test_consistent_at_delta_ignores_cache_prompt_and_repeat_top_k() -> None:
+    sample = same_tokens(pair(), 0.25)
+    a = replace(
+        sample.a,
+        generation=replace(BASE, request={**BASE.request, "cache_prompt": True}),
+        repeats=(replace(BASE, top_logprobs=(TOP_A,)),),
+    )
+    verdict = judge_pair(replace(sample, a=a), BAND)
+    assert verdict.outcome == Outcome.CONSISTENT
+    assert verdict.evidence.d == verdict.delta == 0.25
+    assert verdict.evidence.t_star is None
+
+
+def test_expected_at_margin_boundary_keeps_evidence() -> None:
+    sample = divergent(pair())
+    verdict = judge_pair(sample, BAND)
+    assert verdict.outcome == Outcome.EXPECTED
+    assert verdict.keys == (sample.a.key, sample.b.key)
+    assert verdict.group == GROUP
+    assert verdict.calibration_prompts == 20
+    evidence = verdict.evidence
+    assert (evidence.t_star, evidence.token_a, evidence.token_b) == (1, 10, 20)
+    assert (evidence.mu_a, evidence.mu_b) == (0.25, 0.125)
+    assert (evidence.rank_b_in_a, evidence.rank_a_in_b, evidence.d) == (2, 2, 0.0)
+
+
+def test_anomalous_margin_keeps_absent_cross_rank_null() -> None:
+    sample = divergent(pair())
+    b = replace(BASE, tokens=(9, 20, 33), top_logprobs=(None, ((20, -0.5), (30, -1.0))))
+    verdict = judge_pair(replace(sample, b=replace(sample.b, generation=b)), BAND)
+    assert verdict.outcome == Outcome.ANOMALOUS
+    assert verdict.evidence.rank_a_in_b is None
+    assert not verdict.logprob_only
+
+
+def test_anomalous_prefix_at_in_band_divergence() -> None:
+    sample = divergent(pair())
+    b = replace(BASE, tokens=(9, 20, 33), logprobs=(-1.0, None, None), top_logprobs=(None, TOP_B))
+    verdict = judge_pair(replace(sample, b=replace(sample.b, generation=b)), BAND)
+    assert verdict.outcome == Outcome.ANOMALOUS
+    assert verdict.evidence.d == 0.5
+    assert not verdict.logprob_only
+
+
+def test_anomalous_logprob_only() -> None:
+    verdict = judge_pair(same_tokens(pair(), 0.5), BAND)
+    assert verdict.outcome == Outcome.ANOMALOUS
+    assert verdict.logprob_only
+
+
+def test_unattributed_when_state_not_exercised() -> None:
+    sample = same_tokens(pair(), 0.5)
+    group = replace(GROUP, kind="replay", configs=("a", "a"))
+    verdict = judge_pair(replace(sample, group=group, not_exercised=True), BAND)
+    assert verdict.outcome == Outcome.UNATTRIBUTED
+    assert verdict.logprob_only
+
+
+def test_token_zero_uses_only_margin() -> None:
+    sample = divergent(pair(), first=True)
+    assert judge_pair(sample, BAND).outcome == Outcome.EXPECTED
+    verdict = judge_pair(sample, replace(BAND, delta=0.125))
+    assert verdict.outcome == Outcome.ANOMALOUS
+    assert verdict.evidence.t_star == 0
+    assert verdict.evidence.d is None
+
+
+@pytest.mark.parametrize("top", [None, TOP_A[:1], ((10, -0.5), (20, None))])
+def test_missing_top_two_is_error(top: tuple[tuple[int, float | None], ...] | None) -> None:
+    sample = divergent(pair())
+    verdict = judge_pair(
+        replace(sample, a=replace(sample.a, generation=replace(BASE, top_logprobs=(None, top)))),
+        BAND,
+    )
+    assert (verdict.outcome, verdict.reason) == (Outcome.ERROR, "missing_evidence")
+    assert verdict.evidence.t_star == 1
+
+
+@pytest.mark.parametrize("have_top", [True, False], ids=["with_top", "without_top"])
+def test_unequal_length_eos_at_shorter_length(have_top: bool) -> None:
+    sample = divergent(pair())
+    top = ((2, -0.5), (20, -0.625)) if have_top else None
+    a = replace(BASE, tokens=(9,), logprobs=(-0.5,), eos_token_id=2, top_logprobs=(None, top))
+    verdict = judge_pair(replace(sample, a=replace(sample.a, generation=a)), BAND)
+    assert (verdict.evidence.t_star, verdict.evidence.token_a, verdict.evidence.token_b) == (
+        1,
+        2,
+        20,
+    )
+    assert verdict.outcome == (Outcome.EXPECTED if have_top else Outcome.ERROR)
+    assert verdict.reason == (None if have_top else "missing_evidence")
+
+
+def test_unequal_length_without_eos_evidence_is_error() -> None:
+    sample = divergent(pair())
+    a = replace(BASE, tokens=(9,), logprobs=(-0.5,), top_logprobs=(None, TOP_A))
+    verdict = judge_pair(replace(sample, a=replace(sample.a, generation=a)), BAND)
+    assert (verdict.outcome, verdict.reason) == (Outcome.ERROR, "missing_evidence")
+    assert verdict.evidence.token_a is None
+
+
+def test_calibration_matches_exact_changed_values_in_either_order() -> None:
+    matching = [same_tokens(sample, 0.25) for sample in fitting_pairs(20)]
+    matching[0] = replace(matching[0], server_a=CPU_B, server_b=CPU_A)
+    poison = same_tokens(fitting_pairs(1)[0], 1.0)
+    different_value = replace(CPU_B, settings={**CPU_B.settings, "flash_attn": "auto"})
+    additional_field = replace(CPU_B, settings={**CPU_B.settings, "cache_type_k": "q8_0"})
+    cuda_a, cuda_b = replace(CPU_A, backend="cuda"), replace(CPU_B, backend="cuda")
+    mismatches = [
+        replace(poison, server_b=different_value),
+        replace(poison, server_b=additional_field),
+        replace(poison, server_a=cuda_a, server_b=cuda_b),
+    ]
+    assert fit_calibration(pair(), [*matching, *mismatches]) == BAND
+
+
+def test_delta_is_fitting_only_nearest_rank_over_pair_maxima() -> None:
+    samples = [same_tokens(sample, 0.25) for sample in fitting_pairs(100)]
+    samples[-2] = same_tokens(samples[-2], 0.5)
+    samples[-1] = same_tokens(samples[-1], 1.0)
+    # SHA-256 of "b" begins with 3. The held-out outlier would raise the 99th percentile.
+    calibration = fit_calibration(pair(), [*samples, same_tokens(pair("b"), 2.0)])
+    assert (calibration.delta, calibration.delta_prompts, calibration.r0) == (0.5, 100, 0.0)
+
+
+def test_token_zero_calibration_contributes_to_rate_only() -> None:
+    samples = fitting_pairs(100)
+    samples[-2] = same_tokens(samples[-2], 1.0)
+    samples[-1] = divergent(samples[-1], first=True)
+    calibration = fit_calibration(pair(), samples)
+    assert (calibration.delta, calibration.delta_prompts, calibration.r0) == (1.0, 99, 0.01)
+
+
+def test_replay_pools_ubatch_contrasts_per_prompt_with_no_repeat_weight() -> None:
+    servers = [Server("cpu", {**CPU_A.settings, "ubatch_size": size}) for size in (512, 64, 16)]
+    probe = replace(
+        pair(), group=replace(GROUP, kind="replay"), server_a=servers[0], server_b=servers[0]
+    )
+    rows = [replace(item, server_a=servers[0], server_b=servers[1]) for item in fitting_pairs(99)]
+    # The two largest maxima are ranks 99 and 100 across the distinct contrasts.
+    other = replace(rows[0], server_b=servers[2])
+    outlier = same_tokens(other, 1.0)
+    second_outlier = same_tokens(replace(rows[1], server_b=servers[2]), 0.5)
+    first_divergent = divergent(rows[0], first=True)
+    second_divergent = divergent(
+        replace(rows[0], server_a=servers[1], server_b=servers[2]), first=True
+    )
+    wrong_fa = [
+        replace(server, settings={**server.settings, "flash_attn": "on"}) for server in servers
+    ]
+    wrong = replace(same_tokens(rows[1], 2.0), server_a=wrong_fa[0], server_b=wrong_fa[1])
+    calibration = fit_calibration(
+        probe,
+        [*rows[1:], first_divergent, second_divergent, outlier, second_outlier, outlier, wrong],
+    )
+    assert (calibration.prompts, calibration.divergent_prompts, calibration.delta_prompts) == (
+        99,
+        1,
+        99,
+    )
+    assert calibration.delta == 0.5
+
+
+def test_calibration_lists_invalid_samples_without_using_them() -> None:
+    samples = fitting_pairs(23)
+    a, b, c = samples[-3:]
+    invalid = [
+        replace(a, a=replace(a.a, generation=None)),
+        replace(b, b=replace(b.b, generation=replace(BASE, prompt_tokens=(99,)))),
+        replace(c, a=replace(c.a, repeats=(replace(BASE, tokens=(3, 4, 5)),))),
+    ]
+    calibration = fit_calibration(pair(), [*samples[:20], *invalid])
+    assert calibration.prompts == calibration.delta_prompts == 20
+    assert [(item.keys, item.outcome, item.reason) for item in calibration.excluded] == [
+        ((a.a.key, a.b.key), Outcome.ERROR, "missing_side"),
+        ((b.a.key, b.b.key), Outcome.INPUT_MISMATCH, "prompt_tokens"),
+        ((c.a.key, c.b.key), Outcome.UNSTABLE, "repeat_disagrees"),
+    ]
+
+
+def test_empty_calibration_fails() -> None:
+    with pytest.raises(CalibrationError, match="no matching"):
+        fit_calibration(pair(), [])
+
+
+def test_calibration_requires_twenty_eligible_fitting_prompts() -> None:
+    samples = fitting_pairs(20)
+    invalid = replace(samples[-1], a=replace(samples[-1].a, generation=None))
+    with pytest.raises(CalibrationError, match="19 distinct prompts") as raised:
+        fit_calibration(pair(), [*samples[:-1], invalid])
+    assert raised.value.excluded[0].keys == (invalid.a.key, invalid.b.key)
+    assert raised.value.excluded[0].reason == "missing_side"
+
+
+def test_calibration_does_not_count_the_same_prompt_under_two_case_ids() -> None:
+    samples = fitting_pairs(20)
+    duplicate = replace(samples[0], case_id=samples[-1].case_id)
+    with pytest.raises(CalibrationError, match="19 distinct prompts"):
+        fit_calibration(pair(), [*samples[:-1], duplicate])
+
+
+def test_calibration_with_only_token_zero_divergences_has_no_delta() -> None:
+    with pytest.raises(CalibrationError, match="no shared-prefix differences"):
+        fit_calibration(pair(), [divergent(sample, first=True) for sample in fitting_pairs(20)])
+
+
+def test_rate_counts_prompts_once_and_counts_any_eligible_divergence() -> None:
+    sample = pair("same-prompt")
+    repeat = divergent(replace(sample, case_id="same-prompt-under-another-case"))
+    invalid = replace(divergent(pair("another")), b=Side("missing"))
+    verdicts = judge_pairs([sample, *[repeat] * 10, invalid], {GROUP: BAND})
+    assert all(item.p_value == pytest.approx(1 / 21) for item in verdicts)
+    assert verdicts[0].outcome == Outcome.CONSISTENT
+    assert all(item.outcome == Outcome.EXPECTED for item in verdicts[1:-1])
+
+
+def test_fisher_uses_right_tail_with_nonzero_calibration_rate() -> None:
+    samples = [divergent(pair("different")), replace(pair("same"), case_id="different")]
+    results = judge_pairs(samples, {GROUP: replace(BAND, divergent_prompts=1)})
+    # From 22 prompts with 2 divergences, at least one of the 2 draws diverges.
+    assert results[0].p_value == pytest.approx((2 * 20 + 1) / 231)
+
+
+def test_rate_upgrade_bonferroni_counts_only_groups_with_eligible_prompts() -> None:
+    probe = [divergent(pair("one")), divergent(pair("two"))]
+    eligible = replace(GROUP, probe="eligible")
+    ineligible = replace(GROUP, probe="ineligible")
+    second = replace(pair(), group=eligible)
+    error = replace(pair(), group=ineligible, b=Side("missing"))
+    verdicts = judge_pairs([*probe, second, error], {GROUP: BAND, eligible: BAND, ineligible: BAND})
+    assert [(item.outcome, item.reason) for item in verdicts[:2]] == [
+        (Outcome.ANOMALOUS, "rate")
+    ] * 2
+    assert verdicts[0].p_value == pytest.approx(1 / 231)
+    assert verdicts[2].p_value == 1.0
+    assert verdicts[3].p_value is None
+    third = replace(eligible, probe="third")
+    corrected = judge_pairs(
+        [*probe, second, replace(second, group=third)], {GROUP: BAND, eligible: BAND, third: BAND}
+    )
+    assert [item.outcome for item in corrected[:2]] == [Outcome.EXPECTED] * 2
