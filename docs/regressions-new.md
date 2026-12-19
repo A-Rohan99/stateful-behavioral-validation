@@ -524,6 +524,17 @@ Attempt 1 above is unchanged. Script: `regressions/16/noshift.py`.
     3 times.
   - Every candidate tried and its result is recorded below. The chosen key is set in `CHOSEN`
     and committed and pushed before bad and fix are run.
+
+**Prompt selection result** (v1.1.1 `1579b02545274244eb159d204218d8dfab37baf0`, binary `3007766350647562…`, model
+`b205840c5dcef550…`; `runs/repro-16-a2/select-v1.1.1.json`):
+
+| Candidate | Prompt tokens | Generated | Max repeats of one 8-gram | Rule |
+|---|---|---|---|---|
+| `c1_lighthouse` | 55 | 640 | 1 | pass |
+
+Not tried: `c2_river`, `c3_market`. **Chosen: `c1_lighthouse`.** The no-shift output on v1.1.1 is
+continuous prose (it opens "The salt spray clung to Elara’s eyelashes…"). Command:
+`uv run python -m regressions.16.noshift select --server-bin engines/1579b0254527/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16-a2/select-v1.1.1.json`
 ### #17 — verdict: **not reproduced** (rests on attempt 2; attempt 1 gives the same result)
 
 The conversation comes from the script attached to PR #24411 (read, not run; sha256

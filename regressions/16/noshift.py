@@ -58,7 +58,7 @@ CANDIDATES = {
     ),
 }
 # Set after `select` on v1.1.1, and committed before any bad or fix run.
-CHOSEN: str | None = None
+CHOSEN: str | None = "c1_lighthouse"
 N_PREDICT = 640
 CTX_SHIFTED = 512
 CTX_REFERENCE = 2048
