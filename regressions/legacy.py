@@ -52,10 +52,26 @@ def legacy_argv(
     return build
 
 
+# The 2024 sampler applies these penalties before the greedy pick (common/sampling.cpp), and
+# its window holds the prompt only when cache_prompt is true. Defaults: 64, 1.1, 0, 0.
+NEUTRAL_PENALTIES = {
+    "repeat_last_n": 0,
+    "repeat_penalty": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+}
+
+
 def legacy_params(
-    prompt: str, *, cache_prompt: bool, n_predict: int, slot_id: int = 0
+    prompt: str,
+    *,
+    cache_prompt: bool,
+    n_predict: int,
+    slot_id: int = 0,
+    neutral_penalties: bool = False,
 ) -> dict[str, Any]:
-    return {
+    """neutral_penalties=False is #14 attempt 1 as run; attempt 2 turns the penalties off."""
+    params = {
         "prompt": prompt,
         "n_predict": n_predict,
         "temperature": 0.0,
@@ -64,6 +80,7 @@ def legacy_params(
         "cache_prompt": cache_prompt,
         "slot_id": slot_id,
     }
+    return {**params, **NEUTRAL_PENALTIES} if neutral_penalties else params
 
 
 @dataclass

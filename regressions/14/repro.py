@@ -9,6 +9,9 @@ old cell stays.
 - state-free: a fresh server given P with caching off;
 - healthy control: P with cache_prompt, then P + SUFFIX with cache_prompt (a prefix hit, so
   n_past stays below the prompt length), against a fresh server given P + SUFFIX, caching off.
+
+--attempt 2 sends legacy.NEUTRAL_PENALTIES with every request. In attempt 1 the default
+repetition penalty saw the prompt only with cache_prompt, so the state-free side differed.
 """
 
 from __future__ import annotations
@@ -52,6 +55,7 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 class Spec:
     server_bin: Path
     model: Path
+    neutral_penalties: bool = False
 
 
 def _post(url: str, payload: object) -> Any:
@@ -83,15 +87,17 @@ def _serve(spec: Spec, log: Path, body: Callable[[str], Any]) -> tuple[Any, list
     return result, [*argv, "# stripped env: " + ",".join(stripped)]
 
 
-def _complete(url: str, prompt: str, cache: bool, intern: Interner) -> LegacyCompletion:
-    params = legacy_params(prompt, cache_prompt=cache, n_predict=N_PREDICT)
+def _complete(spec: Spec, url: str, prompt: str, cache: bool, intern: Interner) -> LegacyCompletion:
+    params = legacy_params(
+        prompt, cache_prompt=cache, n_predict=N_PREDICT, neutral_penalties=spec.neutral_penalties
+    )
     return parse_legacy(_post(f"{url}/completion", params), intern)
 
 
 def _two_turn(spec: Spec, log: Path, second: str, intern: Interner) -> dict[str, Any]:
     def body(url: str) -> dict[str, Any]:
-        t1 = _complete(url, PROMPT, True, intern)
-        return {"turn1": t1, "turn2": _complete(url, second, True, intern)}
+        t1 = _complete(spec, url, PROMPT, True, intern)
+        return {"turn1": t1, "turn2": _complete(spec, url, second, True, intern)}
 
     res: dict[str, Any]
     res, argv = _serve(spec, log, body)
@@ -100,7 +106,7 @@ def _two_turn(spec: Spec, log: Path, second: str, intern: Interner) -> dict[str,
 
 def _state_free(spec: Spec, log: Path, prompt: str, intern: Interner) -> LegacyCompletion:
     comp: LegacyCompletion
-    comp, _ = _serve(spec, log, lambda url: _complete(url, prompt, False, intern))
+    comp, _ = _serve(spec, log, lambda url: _complete(spec, url, prompt, False, intern))
     return comp
 
 
@@ -127,7 +133,12 @@ def _execute(spec: Spec, art: RunArtifacts, prov: dict[str, str]) -> dict[str, A
     ctrl = _two_turn(spec, Path(f"{stem}-control.log"), PROMPT + SUFFIX, intern)
     ctrl_base = _state_free(spec, Path(f"{stem}-control-baseline.log"), PROMPT + SUFFIX, intern)
     return {
-        "candidate": 14, "pr": 5420, **prov, "model": spec.model.name,
+        "candidate": 14, "pr": 5420, "attempt": 2 if spec.neutral_penalties else 1,
+        **prov, "model": spec.model.name,
+        "request_template": legacy_params(
+            "<prompt>", cache_prompt=True, n_predict=N_PREDICT,
+            neutral_penalties=spec.neutral_penalties,
+        ),
         "argv": st["argv"], "absent_flags": list(ABSENT_FLAGS),
         "absent_request_fields": list(ABSENT_REQUEST_FIELDS),
         "token_identity": "token string; interned_token_ids are not vocabulary ids",
@@ -149,11 +160,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--attempt", type=int, choices=(1, 2), default=1)
     args = parser.parse_args(argv)
     p = load_provenance(args.server_bin, args.model)
     prov = {"engine_commit": p.engine_commit, "binary_sha256": p.binary_sha256,
             "model_sha256": p.model_sha256}  # fmt: skip
-    spec = Spec(args.server_bin, args.model)
+    spec = Spec(args.server_bin, args.model, neutral_penalties=args.attempt == 2)
     run_fresh_trials(
         out_path=args.out, runs=args.runs, execute_one=lambda art: _execute(spec, art, prov)
     )

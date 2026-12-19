@@ -782,6 +782,70 @@ uv run python -m regressions.14.repro --server-bin engines/e5ca3937c685/cpu/bin/
 uv run python -m regressions.14.repro --server-bin engines/7c777fcd5dd4/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-14/fixed.json --runs 3
 ```
 
+### #14 attempt 1 — results: **not reproduced**; the declared baseline is not equivalent at this build
+
+Run as declared above. By the T6 rule it is not reproduced (bad 3/3, fix also 3/3). That is not a
+statement about the bug: **the state-free baseline itself differs from a fresh request with
+`cache_prompt: true`**. The first request on each fresh server, with an empty cache, already
+diverges from it at token 7 in 3/3 on both commits, and so does the healthy control (3/3, idx 17).
+
+Cause, from `common/sampling.cpp` and `server.cpp` at the bad commit: before the greedy pick,
+the sampler applies the default repetition penalty (`repeat_last_n` 64, `repeat_penalty` 1.1)
+over the tokens it has accepted. With `cache_prompt: true` the server pushes the prompt tokens
+into that window first; with `false` it calls `llama_sampling_reset`, and the prompt is not
+penalised. The current server's `samplers: ["temperature"]` (used for all other candidates) has
+no such step, and this build does not accept it. The probabilities it reports are after the
+penalty.
+
+Post-hoc, not the verdict: on the same server, the repeated request differs from the first
+request in 3/3 on bad (idx 7) and 0/3 on fix (difference `0`). Both requests pass through the
+same penalty path, so this side is not affected by the cause above. It was chosen after the
+data, so it is reported here only.
+
+The `in cache` log lines read `in cache: 79 | to process: 0` for the repeated request on both
+commits. That line is printed before the bad commit's `n_past--`, so it does not show the
+re-decode. The reply has `prompt_n` 0 on both.
+
+**Bad `e5ca3937c685d6e012ac4db40555d6ec100ff03c`** (binary `e712a2d95e0d295c…`, model `9fecc3b3cd76bba8…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Repeated request vs state-free (verdict side)** | `3/3` | idx `16` | `0.0152` / `0.082` | `0.8367` |
+| Healthy control: P + SUFFIX after P vs state-free | `3/3` | idx `17` | `0.1092` / `0.01965` | `0.6738` |
+| First request (empty cache) vs state-free | `3/3` | idx `7` | `0.9554` / `0.09865` | `0.3891` |
+| Repeated request vs first request, same server (post-hoc) | `3/3` | idx `7` | `0.09865` / `0.04503` | `0.1172` |
+
+`in cache / to process` log lines (stateful; control): [[[0, 0, 79], [0, 79, 0]], [[0, 0, 79], [0, 79, 17]]]; repeated request `tokens_evaluated` 79, `prompt_n` 0
+
+
+**Fix `7c777fcd5dd4af7079e33390cf6a19c328a2666f`** (binary `51e9b3577f35ade6…`, model `9fecc3b3cd76bba8…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Repeated request vs state-free (verdict side)** | `3/3` | idx `7` | `0.9554` / `0.09865` | `0.3891` |
+| Healthy control: P + SUFFIX after P vs state-free | `3/3` | idx `17` | `0.1092` / `0.01965` | `0.6738` |
+| First request (empty cache) vs state-free | `3/3` | idx `7` | `0.9554` / `0.09865` | `0.3891` |
+| Repeated request vs first request, same server (post-hoc) | `0/3` | — | — | `0` |
+
+`in cache / to process` log lines (stateful; control): [[[0, 0, 79], [0, 79, 0]], [[0, 0, 79], [0, 79, 17]]]; repeated request `tokens_evaluated` 79, `prompt_n` 0
+
+
+### #14 attempt 2 — declared on 2026-12-19, before any attempt-2 run
+
+**Choice (project lead away), and why:** attempt 1's baseline is invalid for the reason above.
+The conservative fix changes only the sampler. Every request (stateful, state-free and control)
+also sends `repeat_last_n` 0, `repeat_penalty` 1.0, `frequency_penalty` 0 and
+`presence_penalty` 0 (`legacy.NEUTRAL_PENALTIES`). With these, the penalty code is skipped
+(`penalty_tokens_used_size` 0), so both paths see raw logits. Everything else is unchanged from
+the declaration above: the prompt, suffix, verdict side, control, rule and flags. The
+first-request-vs-state-free side must now match. If it does not, the baseline is still not
+equivalent, and that is recorded.
+
+```
+uv run python -m regressions.14.repro --attempt 2 --server-bin engines/e5ca3937c685/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-14-a2/buggy.json --runs 3
+uv run python -m regressions.14.repro --attempt 2 --server-bin engines/7c777fcd5dd4/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-14-a2/fixed.json --runs 3
+```
+
 ## Build status
 
 Each commit was built on 2026-12-18 with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a

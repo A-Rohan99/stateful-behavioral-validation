@@ -60,6 +60,14 @@ def test_params_use_slot_id_and_greedy_temperature() -> None:
     assert not {"id_slot", "samplers", "return_tokens"} & params.keys()
 
 
+def test_neutral_penalties_turn_off_every_repetition_penalty() -> None:
+    params = legacy_params("hi", cache_prompt=False, n_predict=4, neutral_penalties=True)
+    assert params["repeat_last_n"] == 0
+    assert params["repeat_penalty"] == 1.0
+    assert params["frequency_penalty"] == params["presence_penalty"] == 0.0
+    assert "repeat_penalty" not in legacy_params("hi", cache_prompt=False, n_predict=4)
+
+
 def test_parse_converts_probabilities_to_logprobs() -> None:
     reply = _reply([(" the", [(" the", 0.5), (" a", 0.25)]), (" cat", [(" cat", 1.0)])])
     comp = parse_legacy(reply, Interner())
