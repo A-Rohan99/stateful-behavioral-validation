@@ -10,6 +10,11 @@ Three sides per run, each on its own fresh server:
 - state-free baselines: a fresh server, scale set once, one request with caching off.
 - test-exact: the recipe's raw request fields and its assertions. Reported separately; it never
   decides "reproduced" (no n_probs, so no margins).
+
+--attempt 2 (declared in docs/regressions-new.md before it was run): the verdict side is step 2
+(scale 0, cache_prompt, after 1a and 1b) against the state-free scale-0 run, for each of the
+three ATTEMPT2_PROMPTS. Healthy control: a fresh server kept at scale 0 (1a, then the same
+request with cache_prompt). No test-exact side; upstream's own test is run separately.
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +48,22 @@ PROMPT = (
     "another, whose fresh repair if now thou not renewest, thou dost beguile the world, unbless "
     "some mother."
 )
+# Attempt 2 prompts: Sonnets 18, 73 and 116, written down before any attempt-2 run.
+ATTEMPT2_PROMPTS = {
+    "p1_sonnet18": (
+        "Shall I compare thee to a summer's day? Thou art more lovely and more temperate: rough "
+        "winds do shake the darling buds of May, and summer's lease hath all too short a date."
+    ),
+    "p2_sonnet73": (
+        "That time of year thou mayst in me behold when yellow leaves, or none, or few, do hang "
+        "upon those boughs which shake against the cold, bare ruined choirs, where late the "
+        "sweet birds sang."
+    ),
+    "p3_sonnet116": (
+        "Let me not to the marriage of true minds admit impediments. Love is not love which "
+        "alters when it alteration finds, or bends with the remover to remove."
+    ),
+}
 N_PREDICT = 16
 SEED = 42
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -140,6 +161,17 @@ def _state_free(spec: Spec, log: Path, scale: float) -> Completion:
         return _margin_complete(url, spec, False)
 
 
+def _control_scale0(spec: Spec, log: Path) -> Completion:
+    with (
+        tempfile.TemporaryDirectory(prefix="sbv-repro13-") as tmp,
+        Server(_argv(spec, Path(tmp)), log, startup_timeout_s=120, stop_timeout_s=10) as srv,
+    ):
+        url = f"http://127.0.0.1:{srv.port}"
+        _set_scale(url, 0.0)
+        _margin_complete(url, spec, False)
+        return _margin_complete(url, spec, True)
+
+
 def _exact_complete(url: str, cache_prompt: bool, lora: object = None) -> dict[str, Any]:
     data: dict[str, Any] = {
         "prompt": PROMPT,
@@ -233,12 +265,56 @@ def _execute(spec: Spec, art: RunArtifacts, prov: dict[str, str]) -> dict[str, A
     }
 
 
-def _tokenize(spec: Spec) -> tuple[int, ...]:
+def _execute_prompt2(spec: Spec, art: RunArtifacts, key: str) -> dict[str, Any]:
+    stem = art.stateful_log.with_suffix("")
+    seq, stripped = _margin_sequence(spec, Path(f"{stem}-{key}.log"))
+    zero = _state_free(spec, Path(f"{stem}-{key}-baseline-scale0.log"), 0.0)
+    one = _state_free(spec, Path(f"{stem}-{key}-baseline-scale1.log"), 1.0)
+    ctrl = _control_scale0(spec, Path(f"{stem}-{key}-control-scale0.log"))
+    return {
+        "prompt": ATTEMPT2_PROMPTS[key],
+        "prompt_token_count": len(spec.prompt_ids),
+        "stripped_env_names": stripped,
+        "margin_sequence": {
+            k: {"cache_n": v.cache_n, **completion_to_dict(v)} for k, v in seq.items()
+        },
+        "state_free": {"scale1": completion_to_dict(one), "scale0": completion_to_dict(zero)},
+        "control_scale0": {"cache_n": ctrl.cache_n, **completion_to_dict(ctrl)},
+        # Verdict side (attempt 2): step 2 vs the state-free scale-0 run.
+        "comparison": _cmp(zero, seq["2_scale0_cache"]),
+        "comparisons": {
+            "control_scale0_vs_state_free_scale0": _cmp(zero, ctrl),
+            "control_step4_vs_state_free_scale1": _cmp(one, seq["4_scale1_cache_again"]),
+            "step3_vs_state_free_scale1": _cmp(one, seq["3_scale1_cache"]),
+            "step5b_vs_state_free_scale1": _cmp(one, seq["5b_scale1_cache"]),
+            "lora_effect_scale0_vs_scale1": _cmp(one, zero),
+        },
+    }
+
+
+def _execute2(specs: dict[str, Spec], art: RunArtifacts, prov: dict[str, str]) -> dict[str, Any]:
+    per = {key: _execute_prompt2(spec, art, key) for key, spec in specs.items()}
+    any_spec = next(iter(specs.values()))
+    return {
+        "candidate": 13,
+        "pr": 30367,
+        "attempt": 2,
+        **prov,
+        "lora_sha256": sha256_file(any_spec.lora),
+        "model": any_spec.model.name,
+        "seed": SEED,
+        "n_predict": N_PREDICT,
+        "comparison": {key: rec["comparison"] for key, rec in per.items()},
+        "prompts": per,
+    }
+
+
+def _tokenize(spec: Spec, text: str = PROMPT) -> tuple[int, ...]:
     with tempfile.TemporaryDirectory(prefix="sbv-repro13-tok-") as tmp:
         tmp_path = Path(tmp)
         with Server(_argv(spec, tmp_path), tmp_path / "tok.log", 120, 10) as srv:
             res = _post(
-                f"http://127.0.0.1:{srv.port}/tokenize", {"content": PROMPT, "add_special": True}
+                f"http://127.0.0.1:{srv.port}/tokenize", {"content": text, "add_special": True}
             )
     return tuple(int(t) for t in res["tokens"])
 
@@ -250,6 +326,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lora", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--attempt", type=int, choices=(1, 2), default=1)
     args = parser.parse_args(argv)
     p = load_provenance(args.server_bin, args.model)
     prov = {
@@ -259,6 +336,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     cfg = settings(parallel=1, cache_ram=0, cache_prompt=True, ctx_size=2048, batch_size=1024)
     spec = Spec(args.server_bin, args.model, args.lora, cfg, ())
+    if args.attempt == 2:
+        specs = {
+            key: replace(spec, prompt_ids=_tokenize(spec, text))
+            for key, text in ATTEMPT2_PROMPTS.items()
+        }
+
+        def run2(art: RunArtifacts) -> dict[str, Any]:
+            rec = _execute2(specs, art, prov)
+            rec["argv_template"] = _argv(spec, Path("<slot_dir>"))(0)
+            return rec
+
+        run_fresh_trials(out_path=args.out, runs=args.runs, execute_one=run2)
+        return 0
     spec = Spec(args.server_bin, args.model, args.lora, cfg, _tokenize(spec))
 
     def one_run(art: RunArtifacts) -> dict[str, Any]:

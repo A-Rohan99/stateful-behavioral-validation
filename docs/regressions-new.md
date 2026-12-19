@@ -278,6 +278,44 @@ Commands:
 uv run python -m regressions.13.repro --server-bin engines/5a4afd80779b/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13/buggy.json --runs 3
 uv run python -m regressions.13.repro --server-bin engines/58a4a6b49ccc/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13/fixed.json --runs 3
 ```
+
+### #13 attempt 2 — declared on 2026-12-19, before any attempt-2 run
+
+Attempt 1 above is unchanged. This section was committed and pushed before attempt 2 was run;
+its results are added below it afterwards.
+
+- **Verdict side = step 2.** On one fresh server: 1a (scale 0, `cache_prompt: false`), 1b
+  (scale 1, `cache_prompt: false`), then step 2 (scale 0, `cache_prompt: true`). Step 2 is
+  compared with a state-free run: a fresh server set once to scale 0, same prompt ids, caching
+  off. The rest of the sequence (3, 4, 5a, 5b) runs as in attempt 1 and is recorded, but does
+  not decide anything.
+- **Prompts** (new; none was used in attempt 1; written without running anything). Each one is
+  sent as token ids from that commit's `/tokenize` with `add_special: true`:
+  - `p1_sonnet18`: `"Shall I compare thee to a summer's day? Thou art more lovely and more temperate: rough winds do shake the darling buds of May, and summer's lease hath all too short a date."`
+  - `p2_sonnet73`: `"That time of year thou mayst in me behold when yellow leaves, or none, or few, do hang upon those boughs which shake against the cold, bare ruined choirs, where late the sweet birds sang."`
+  - `p3_sonnet116`: `"Let me not to the marriage of true minds admit impediments. Love is not love which alters when it alteration finds, or bends with the remover to remove."`
+- **Healthy control:** a fresh server kept at scale 0 the whole time: the prompt with caching
+  off, then the same request with `cache_prompt: true`. It is compared with the state-free
+  scale-0 run and must not diverge. Step 4 is also recorded, as in attempt 1.
+- **Rule:** #13 is `reproduced` only if each of the 3 prompts diverges on the verdict side in
+  3/3 bad runs and 0/3 fix runs. Anything else is `partly reproduced` or `not reproduced`, with
+  per-prompt numbers. Each prompt's state-free scale 0 vs scale 1 is also recorded, to show
+  whether the LoRA changes that prompt's output at all. A prompt where it does not is
+  reported, not dropped.
+- **Settings:** identical to attempt 1 (same argv template, `greedy_params()` with seed 42,
+  `n_predict` 16). There is no test-exact side. Instead, upstream's own test runs separately
+  (below).
+- **Upstream test:** `tools/server/tests/unit/test_lora.py::test_lora_global_change_clears_slot_cache`
+  and its harness files from fix commit `58a4a6b49ccc5a8915da562e8f384760c817d8d9`, unmodified,
+  run 3 times against each binary via `LLAMA_SERVER_BIN_PATH`. Expected: bad fails 3/3, fix
+  passes 3/3. What actually happens is recorded.
+
+Commands:
+
+```
+uv run python -m regressions.13.repro --attempt 2 --server-bin engines/5a4afd80779b/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13-a2/buggy.json --runs 3
+uv run python -m regressions.13.repro --attempt 2 --server-bin engines/58a4a6b49ccc/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13-a2/fixed.json --runs 3
+```
 ### #16 — verdict: **not reproduced** by the T6 rule (bad 3/3, fix also 3/3)
 
 Gemma 3 1B Q8_0, ctx 512, one slot. Turn 1 is 480 prompt tokens plus 64 generated
