@@ -497,6 +497,33 @@ Commands:
 uv run python -m regressions.16.repro --server-bin engines/be7c30341084/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16/buggy.json --runs 3
 uv run python -m regressions.16.repro --server-bin engines/84d547554123/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16/fixed.json --runs 3
 ```
+
+### #16 attempt 2 — redesign with a no-shift reference, declared on 2026-12-19 before running
+
+Attempt 1 above is unchanged. Script: `regressions/16/noshift.py`.
+
+- **Reference:** a run that never shifts, not a state-free replay. Each run starts two fresh
+  servers of the same binary and argv (attempt 1's commit-compatible argv), with the same prompt
+  token ids, `greedy_params()` (`ignore_eos`, caching off) and `n_predict` 640:
+  - shifted side, `--ctx-size 512`: the server must log exactly one context shift during
+    generation;
+  - reference side, `--ctx-size 2048`: it must log none.
+- **Recorded for each side:** the first departing token index, the top-1 minus top-2 margin
+  there on both sides, the largest same-token logprob difference before it, and the shift line.
+- **Verdict:** the T6 rule only. Departure in 3/3 bad runs and 0/3 fix runs is `reproduced`;
+  anything else is `partly` or `not reproduced`, with the numbers. A correct shift also drops
+  255 tokens of context, so the fix side is expected to be able to depart too. No other
+  threshold is added.
+- **Prompt choice, on the pinned v1.1.1 only** (`engines/1579b0254527/cpu`, argv from
+  `common.settings(context_shift=True, ctx_size=2048)`), never on bad or fix:
+  - Candidates are tried in this order on the no-shift side, and the first that passes is
+    kept. Each is a Gemma 3 chat turn, `<start_of_turn>user\n{msg}<end_of_turn>\n<start_of_turn>model\n`,
+    tokenized by `/tokenize` with `add_special: true`:
+    - `c1_lighthouse`, `c2_river`, `c3_market`. The texts are in `CANDIDATES` in the script.
+  - **Degeneracy rule:** the 640 generated tokens fail if any 8-token sequence occurs more than
+    3 times.
+  - Every candidate tried and its result is recorded below. The chosen key is set in `CHOSEN`
+    and committed and pushed before bad and fix are run.
 ### #17 — verdict: **not reproduced** (rests on attempt 2; attempt 1 gives the same result)
 
 The conversation comes from the script attached to PR #24411 (read, not run; sha256
