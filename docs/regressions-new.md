@@ -535,6 +535,50 @@ Attempt 1 above is unchanged. Script: `regressions/16/noshift.py`.
 Not tried: `c2_river`, `c3_market`. **Chosen: `c1_lighthouse`.** The no-shift output on v1.1.1 is
 continuous prose (it opens "The salt spray clung to Elara’s eyelashes…"). Command:
 `uv run python -m regressions.16.noshift select --server-bin engines/1579b0254527/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16-a2/select-v1.1.1.json`
+
+### #16 attempt 2 — results: **not reproduced** by the T6 rule (bad 3/3, fix also 3/3)
+
+Both commits depart from the no-shift reference in 3/3 runs, so by the declared rule #16 is not
+reproduced. The departures still differ:
+- **Bad** departs at token `457`, the first token generated after the shift (456 generated tokens
+  were in the KV when it happened). The reference margin is large there (`4.606`), and the
+  shifted output then degenerates into repeated phrases ("and the small and the small …"; one
+  8-gram occurs 18 times).
+- **Fix** departs 11 tokens later, at token `468`. The margins are thin (`0.8304` / `0.1194`) and
+  same-token logprobs drift by up to `0.268` before that. The text stays coherent prose
+  (repeats 1).
+- Before the shift, the two context sizes produce identical tokens with a logprob difference of
+  `0` on both commits.
+- All 3 runs per commit are identical. The prompt ids (55 tokens) are identical on both commits.
+  Every run logged exactly one shift `(1, 510, 255)` on the shifted side and none on the
+  reference. No `LLAMA_*` or `GGML_*` variables were set.
+
+As noted before the run, a correct shift also drops context, so the fix departing too is not a
+fault of the rule. Attempt 2 shows the same pattern as attempt 1 (bad earlier, with a large
+margin; fix later, with a thin one), now with coherent text on the fix side.
+
+**Bad `be7c3034108473beda214fd1d7c98fd6a7a3bdf5`** (binary `802d3b4014f5118a…`, model `b205840c5dcef550…`)
+
+| Run | Shift logged (n_keep, n_left, n_discard) | Generated tokens in KV at the shift | Departs | First departing token (reference vs shifted) | Margins (reference / shifted) | Max same-token logprob diff before | Max 8-gram repeats (reference / shifted) |
+|---|---|---|---|---|---|---|---|
+| 1 | `[[1, 510, 255]]` | 456 | yes | idx `457` (`12978` vs `6573`) | `4.606` / `1.063` | `0` | 1 / 18 |
+| 2 | `[[1, 510, 255]]` | 456 | yes | idx `457` (`12978` vs `6573`) | `4.606` / `1.063` | `0` | 1 / 18 |
+| 3 | `[[1, 510, 255]]` | 456 | yes | idx `457` (`12978` vs `6573`) | `4.606` / `1.063` | `0` | 1 / 18 |
+
+**Fix `84d547554123a62e9ac77107cb20e4f6cc503af4`** (binary `5c2c9e12c0e252b7…`, model `b205840c5dcef550…`)
+
+| Run | Shift logged (n_keep, n_left, n_discard) | Generated tokens in KV at the shift | Departs | First departing token (reference vs shifted) | Margins (reference / shifted) | Max same-token logprob diff before | Max 8-gram repeats (reference / shifted) |
+|---|---|---|---|---|---|---|---|
+| 1 | `[[1, 510, 255]]` | 456 | yes | idx `468` (`88268` vs `213467`) | `0.8304` / `0.1194` | `0.268` | 1 / 1 |
+| 2 | `[[1, 510, 255]]` | 456 | yes | idx `468` (`88268` vs `213467`) | `0.8304` / `0.1194` | `0.268` | 1 / 1 |
+| 3 | `[[1, 510, 255]]` | 456 | yes | idx `468` (`88268` vs `213467`) | `0.8304` / `0.1194` | `0.268` | 1 / 1 |
+
+Commands:
+
+```
+uv run python -m regressions.16.noshift run --server-bin engines/be7c30341084/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16-a2/buggy.json --runs 3
+uv run python -m regressions.16.noshift run --server-bin engines/84d547554123/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16-a2/fixed.json --runs 3
+```
 ### #17 — **parked**: not reproduced on 1B; reported on 12B/26B. Verdict: **not reproduced** (rests on attempt 2; attempt 1 gives the same result)
 
 Parked on 2026-12-19 by the project lead's decision. No further attempt is planned with
