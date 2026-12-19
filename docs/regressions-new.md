@@ -846,6 +846,47 @@ uv run python -m regressions.14.repro --attempt 2 --server-bin engines/e5ca3937c
 uv run python -m regressions.14.repro --attempt 2 --server-bin engines/7c777fcd5dd4/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-14-a2/fixed.json --runs 3
 ```
 
+### #14 attempt 2 — results: **reproduced** by the declared rule
+
+- With the penalties off, the baseline is equivalent. On both commits, the first request (empty
+  cache, `cache_prompt: true`) matches the state-free run token for token with a logprob
+  difference of `0`, and the healthy control (prefix hit) also matches with `0`, in 3/3.
+- **Verdict side:** the repeated identical request diverges in **3/3 on bad** (idx `10`) and
+  **0/3 on fix** (difference `0`). All 3 runs of each commit are identical.
+- The token-10 margin is thin (`0.01313` / `0.04518`). The bad commit's log-probabilities
+  differ from the start, though (up to `0.1905` before token 10), while the fix's are exactly
+  equal. The bad commit continues " The museum's director, Dr. John H. Hunt, said: 'We are
+  delighted …"; state-free and fix continue " … Dr. John Hunt, said: "We have a lot of
+  visitors …".
+- Token identity is by string (this API returns no ids), so it rests on the 2024 API's
+  `completion_probabilities` strings.
+- No `LLAMA_*` or `GGML_*` variables were set. The argv is the one declared above (`argv` in
+  each JSON).
+
+**Bad `e5ca3937c685d6e012ac4db40555d6ec100ff03c`** (binary `e712a2d95e0d295c…`, model `9fecc3b3cd76bba8…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Repeated request vs state-free (verdict side)** | `3/3` | idx `10` | `0.01313` / `0.04518` | `0.1905` |
+| Healthy control: P + SUFFIX after P vs state-free | `0/3` | — | — | `0` |
+| First request (empty cache) vs state-free | `0/3` | — | — | `0` |
+| Repeated request vs first request, same server (post-hoc) | `3/3` | idx `10` | `0.01313` / `0.04518` | `0.1905` |
+
+`in cache / to process` log lines (stateful; control): [[[0, 0, 79], [0, 79, 0]], [[0, 0, 79], [0, 79, 17]]]; repeated request `tokens_evaluated` 79, `prompt_n` 0
+
+
+**Fix `7c777fcd5dd4af7079e33390cf6a19c328a2666f`** (binary `51e9b3577f35ade6…`, model `9fecc3b3cd76bba8…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Repeated request vs state-free (verdict side)** | `0/3` | — | — | `0` |
+| Healthy control: P + SUFFIX after P vs state-free | `0/3` | — | — | `0` |
+| First request (empty cache) vs state-free | `0/3` | — | — | `0` |
+| Repeated request vs first request, same server (post-hoc) | `0/3` | — | — | `0` |
+
+`in cache / to process` log lines (stateful; control): [[[0, 0, 79], [0, 79, 0]], [[0, 0, 79], [0, 79, 17]]]; repeated request `tokens_evaluated` 79, `prompt_n` 0
+
+
 ## Build status
 
 Each commit was built on 2026-12-18 with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a
