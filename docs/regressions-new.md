@@ -19,7 +19,7 @@ status". Each entry rests on the merged PR, its linked issue and the source at t
 | 14 | Prompt cache, repeated prompt | [#5420](https://github.com/ggml-org/llama.cpp/pull/5420) | TinyLlama Q4_K_M | yes | unverified |
 | 15 | Prompt cache, system prompt | [#4914](https://github.com/ggml-org/llama.cpp/pull/4914) | TinyLlama Q4_K_M | yes, same issue as #14 | unverified |
 | 16 | Context shift | [#12373](https://github.com/ggml-org/llama.cpp/pull/12373) | Gemma 3 1B | yes (on 4B) | unverified |
-| 17 | SWA checkpoint | [#24411](https://github.com/ggml-org/llama.cpp/pull/24411) | Gemma 3 1B | yes (on 12B, 26B) | unverified |
+| 17 | SWA checkpoint | [#24411](https://github.com/ggml-org/llama.cpp/pull/24411) | Gemma 3 1B (parked: not reproduced on 1B; reported on 12B/26B) | yes (on 12B, 26B) | unverified |
 | 18 | Cache reuse by shifting | [#12161](https://github.com/ggml-org/llama.cpp/pull/12161) | TinyLlama Q4_K_M | no, mechanism only | unverified |
 | 19 | Context shift | [#4889](https://github.com/ggml-org/llama.cpp/pull/4889) | Phi-1.5 (1.3B) | yes (Phi-2, outside the server) | unverified |
 | 20 | Context shift with system prompt | [#5195](https://github.com/ggml-org/llama.cpp/pull/5195) | TinyLlama Q4_K_M | no, mechanism only | unverified |
@@ -535,7 +535,10 @@ Attempt 1 above is unchanged. Script: `regressions/16/noshift.py`.
 Not tried: `c2_river`, `c3_market`. **Chosen: `c1_lighthouse`.** The no-shift output on v1.1.1 is
 continuous prose (it opens "The salt spray clung to Elara’s eyelashes…"). Command:
 `uv run python -m regressions.16.noshift select --server-bin engines/1579b0254527/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-16-a2/select-v1.1.1.json`
-### #17 — verdict: **not reproduced** (rests on attempt 2; attempt 1 gives the same result)
+### #17 — **parked**: not reproduced on 1B; reported on 12B/26B. Verdict: **not reproduced** (rests on attempt 2; attempt 1 gives the same result)
+
+Parked on 2026-12-19 by the project lead's decision. No further attempt is planned with
+Gemma 3 1B. The record below is unchanged.
 
 The conversation comes from the script attached to PR #24411 (read, not run; sha256
 `bb931f008bb8e46b14b631d74ed25f0fffd81752b6c159956ea1abf98e8be501`). It has the same system
