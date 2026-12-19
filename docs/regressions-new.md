@@ -739,6 +739,49 @@ of each commit are identical. No `LLAMA_*` or `GGML_*` variables were set.
 | **A C E F after A B C D E vs state-free (verdict side)** | `3/3` | idx `0` (`319` vs `940`) | `0.1633` / `0.08403` | `null` | 2: `[[79, 150, 229, 74, 153], [67, 309, 376, 153, 220]]` | 220 |
 | Healthy control: A C F after A B C vs state-free | `0/3` | — | — | `0.3291` | 1: `[[79, 150, 229, 74, 153]]` | 153 |
 
+### #14 — declared on 2026-12-19, before any run
+
+Scripts: `regressions/14/repro.py` on the new `regressions/legacy.py` (`common.py` unchanged).
+TinyLlama Q4_K_M, CPU.
+
+- **Mechanism, from the code at the bad commit** (`examples/server/server.cpp`): for a prompt
+  already in the slot, `common_part` gives `n_past` = prompt length. Then
+  `llama_kv_cache_seq_rm(…, n_past, -1)` runs, and only after it `n_past--`. So the last prompt
+  token is decoded again at a position whose old cell is still there.
+- **Old API (`regressions/legacy.py`):**
+  - the slot field is `slot_id`;
+  - there is no `id_slot`, `samplers`, `return_tokens` or `timings.cache_n`;
+  - `completion_probabilities` gives probabilities with token strings and no ids. With
+    `temperature` 0 and `n_probs` > 0 the server applies a full softmax, so `log(prob)` is used
+    as the log-probability;
+  - **token identity is the token string.** Two different ids with the same string would
+    count as equal; that is a known limit of this API;
+  - `/tokenize` has no `add_special`, so prompts are sent as strings and the server adds BOS.
+    `sbv.server.Server` starts the process (this build has `/health`).
+- **Flags:** only those in `help/14-*.txt`: `--model --host 127.0.0.1 --port --parallel 1
+  --ctx-size 2048 --threads 8 --batch-size 512`. Every other flag in `AGENTS.md`'s list is
+  absent, including `--log-verbosity`, and is listed in each record. `--cont-batching` and
+  `--verbose` exist but are not passed, so their defaults (off) apply.
+- **Requests:** `n_predict` 64, `temperature` 0, `seed` 0, `n_probs` 5. The entry above said 16;
+  64 was chosen so a divergence later in the text is also seen. The T6 rule does not depend on
+  the length.
+- **Verdict side:** on one server, P with `cache_prompt: true`, then the identical request again.
+  The second reply is compared with a fresh server given P with caching off. T6 rule: 3/3 on
+  bad and 0/3 on fix is `reproduced`. If only log-probabilities differ, that is stated and it is
+  not `reproduced`.
+- **Healthy control:** P, then P + SUFFIX with `cache_prompt: true` (a prefix hit, so `n_past`
+  stays below the prompt length), compared with a fresh server given P + SUFFIX.
+- **Recorded:** the `slot 0 : in cache: N tokens | to process: M tokens` log lines,
+  `tokens_cached`, `tokens_evaluated` and `timings.prompt_n`. The first request is also
+  compared with the state-free run as a sanity check.
+
+Commands:
+
+```
+uv run python -m regressions.14.repro --server-bin engines/e5ca3937c685/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-14/buggy.json --runs 3
+uv run python -m regressions.14.repro --server-bin engines/7c777fcd5dd4/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-14/fixed.json --runs 3
+```
+
 ## Build status
 
 Each commit was built on 2026-12-18 with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a
