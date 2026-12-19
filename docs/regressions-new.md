@@ -430,6 +430,12 @@ RuntimeError: Server process died with return code 1
 So the expected "bad fails 3/3, fix passes 3/3" was **not checked**. Running the test would need
 either a TLS-enabled build (a different binary from the one above) or a change to the harness.
 Neither was done; that choice is open. Raw output is in `runs/repro-13-a2/upstream-test-*.txt`.
+
+**Choice (2026-12-19, with the project lead away):** recorded as **blocked**, with no
+workaround. This is the conservative option. A TLS build would be a different binary from the
+one every #13 number above comes from. Editing the harness, for example to skip `load_all()` or
+point it at local files, would stop it being upstream's test unmodified. Either is left to the
+project lead.
 ### #16 — verdict: **not reproduced** by the T6 rule (bad 3/3, fix also 3/3)
 
 Gemma 3 1B Q8_0, ctx 512, one slot. Turn 1 is 480 prompt tokens plus 64 generated
@@ -700,6 +706,38 @@ Commands:
 uv run python -m regressions.18.repro --server-bin engines/a057897ad4e4/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-18/buggy.json --runs 3
 uv run python -m regressions.18.repro --server-bin engines/06a92a193a07/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-18/fixed.json --runs 3
 ```
+
+### #18 — results: **not reproduced** by the T6 rule (bad 3/3, fix also 3/3)
+
+Segment token counts: A 74, B 76, C 79, D 80, E 67, F 21. The verdict side logged the
+two expected chunk moves (C, then E) on both commits, and the control logged one (C). All 3 runs
+of each commit are identical. No `LLAMA_*` or `GGML_*` variables were set.
+
+- Bad and fix both diverge from the state-free run at token `0` in 3/3. The state-free run's
+  margin there is thin (`0.1633`). The stateful margin is `0.4174` on bad and `0.08403` on fix,
+  and the two commits continue with different text (bad: " He brought watches that had
+  stopped, … and once a clock that played only one note."; fix: " He brought watches that had
+  stopped, … and a traveling clockmaker who repaired them all in the square."). So the bug does
+  change the output, but the fix is not exact either.
+- The healthy control (one chunk moved) matches in 0/3 on both commits. Its same-token logprobs
+  still differ by up to `0.3291`, so KV moved by RoPE shifting is not bit-identical to KV
+  computed in place at this commit. That is the likely reason the fix also flips the thin
+  token-0 choice; it was not tested further.
+- Recorded as not reproduced. Nothing was changed after the results.
+
+**Bad `a057897ad4e48e3df0354256e0cc80dadcb57595`** (binary `71627dbaa4497d4f…`, model `9fecc3b3cd76bba8…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence | Chunks reused (size, from, to, new from, new to) | `cache_n` derived |
+|---|---|---|---|---|---|---|
+| **A C E F after A B C D E vs state-free (verdict side)** | `3/3` | idx `0` (`319` vs `940`) | `0.1633` / `0.4174` | `null` | 2: `[[79, 150, 229, 74, 153], [67, 309, 376, 153, 220]]` | 220 |
+| Healthy control: A C F after A B C vs state-free | `0/3` | — | — | `0.3291` | 1: `[[79, 150, 229, 74, 153]]` | 153 |
+
+**Fix `06a92a193a07afe445929607be9d5e4d033956fb`** (binary `267450bbf0467d97…`, model `9fecc3b3cd76bba8…`)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence | Chunks reused (size, from, to, new from, new to) | `cache_n` derived |
+|---|---|---|---|---|---|---|
+| **A C E F after A B C D E vs state-free (verdict side)** | `3/3` | idx `0` (`319` vs `940`) | `0.1633` / `0.08403` | `null` | 2: `[[79, 150, 229, 74, 153], [67, 309, 376, 153, 220]]` | 220 |
+| Healthy control: A C F after A B C vs state-free | `0/3` | — | — | `0.3291` | 1: `[[79, 150, 229, 74, 153]]` | 153 |
 
 ## Build status
 
