@@ -614,6 +614,49 @@ uv run python -m regressions.17.repro --server-bin engines/ac4cddeb0dbd/cpu/bin/
 uv run python -m regressions.17.repro --server-bin engines/db94854ff565/cpu/bin/llama-server --model models/gemma-3-1b-it-Q8_0.gguf --out runs/repro-17-a2/fixed.json --runs 3 --cache-ram 8192
 ```
 
+### #18 — declared on 2026-12-19, before any run
+
+Script: `regressions/18/repro.py`. TinyLlama Q4_K_M (`scripts/models.tsv`), CPU, one slot,
+ctx 4096, `--no-context-shift`.
+
+- **Mechanism, from the code at the bad commit** (`examples/server/server.cpp`, the reuse loop
+  after `common_lcp`): a reused chunk is moved with
+  `llama_kv_cache_seq_add(ctx, slot.id, head_c, -1, kv_shift)`, which moves every cell from
+  `head_c` to the end. The fix limits that to `head_c + n_match`. With one moved chunk, the
+  extra cells are removed later anyway. With two, the second chunk's
+  `seq_rm(head_p, head_c)` runs on positions that were already shifted, so it removes the
+  first `len(B)` cells of E. The remaining E cells end up `len(B)` positions too low, while
+  `cache_tokens` still counts all of E as present.
+- **Prompt:** five distinct paragraphs A–E and a question F (`SEGMENTS` and `SUFFIX` in the
+  script). Each is tokenized separately (BOS only on A) and sent as concatenated token ids,
+  so the cache matches whole segments exactly.
+- **`--cache-reuse 32`** (the entry above suggested 1). With 1, any single token of the
+  generated tail that matches the new prompt would also count as a chunk. The script refuses
+  to run if any segment is shorter than 64 tokens.
+- **Verdict side:** on one server, A B C D E (`n_predict` 1, `cache_prompt: true`), then
+  A C E F (`cache_prompt: true`, `n_predict` 64). The second request is compared with a fresh
+  server given A C E F, caching off. `greedy_params()`, seed 0. The T6 rule applies: 3/3 on
+  bad and 0/3 on fix is `reproduced`.
+- **Healthy control:** A B C (`n_predict` 1), then A C F with `cache_prompt` (one chunk moved),
+  compared with a fresh server given A C F. Moving one chunk shifts K by RoPE, which is not
+  bit-identical to computing it fresh. The control shows how large that difference is.
+- **Recorded:** every `reusing chunk …` log line (two are expected on the verdict side and one
+  on the control), and `cache_n` derived from `prompt_n`, because this build has no
+  `timings.cache_n`.
+- **Flags:** from `docs/regressions-new/help/18-{bad,fix}.txt` (338 lines each, saved on
+  2026-12-19). Of `AGENTS.md`'s list, these are absent: `--fit`, `--kv-unified`/`--no-kv-unified`,
+  `--cache-ram`, `--cache-prompt`/`--no-cache-prompt`, `--ctx-checkpoints`,
+  `--checkpoint-min-step`, `--cache-idle-slots`/`--no-cache-idle-slots`, `--context-shift` (only
+  `--no-context-shift` exists, and it is passed) and `--swa-full`. `--flash-attn` takes no value
+  (`-fa` enables it) and is omitted, so flash attention is off.
+
+Commands:
+
+```
+uv run python -m regressions.18.repro --server-bin engines/a057897ad4e4/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-18/buggy.json --runs 3
+uv run python -m regressions.18.repro --server-bin engines/06a92a193a07/cpu/bin/llama-server --model models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --out runs/repro-18/fixed.json --runs 3
+```
+
 ## Build status
 
 Each commit was built on 2026-12-18 with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a
