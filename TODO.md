@@ -8,7 +8,8 @@ Full specifications are in `docs/tasks/`.
       draft PR #4, awaiting review
 - [ ] T7 (Rohan): new regressions — 8 candidates in `docs/regressions-new.md`, list approved;
       #13, #16, #17, #18, #14 built (status in that file); #15, #19, #20 next;
-      repro: #13, #16, #17 not reproduced (numbers in that file); #14, #18 next
+      repro (numbers in that file): #13 attempt 2 and #14 attempt 2 reproduced; #16, #18 not
+      reproduced; #17 parked; upstream #13 test blocked (no TLS in our builds)
 - [x] T2 (Shiva): catalogue of historical state-dependent llama.cpp regressions, with at
       least two buggy/fixed commit pairs built
 

@@ -2,6 +2,35 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-19 — T7 follow-up: #13 attempt 2, #16 redesign, #17 parked, #18, #14 — *Claude Code (Opus 5.5)*
+
+**Done**
+- Finished the pending merge of `upstream/main` (`492913f`, PR #12): `SESSION-LOG.md` kept both
+  sides verbatim, ours on top; no lines removed from either side.
+- `scripts/models.tsv`: `stories15m-moe` and `stories15m-moe-lora-shakespeare`, revision
+  `b6dd737…` (from the HF API), SHA-256 written from `sha256sum` output.
+- Every verdict side, prompt and rule was committed and pushed before its run: #13 `f1a45ca`,
+  #16 `9b90e13`/`5045133`, #18 `7c407c8`, #14 `b3fb879` and `5815643`.
+- New: `regressions/16/noshift.py`, `regressions/18/repro.py`, `regressions/legacy.py` (2024
+  API, with `tests/unit/test_legacy.py`), `regressions/14/repro.py`, `--attempt 2` in
+  `regressions/13/repro.py`, `docs/regressions-new/help/18-*.txt`. `common.py` unchanged.
+
+**Found** (numbers in `docs/regressions-new.md`)
+- #13 attempt 2 (verdict side = step 2, 3 new prompts): **reproduced**. Each prompt is bad 3/3
+  and fix 0/3; the scale-0 control is 0/3. Upstream's own test is **blocked**: `load_all()`
+  downloads over HTTPS and our builds have no TLS. 6/6 setup errors; no workaround tried.
+- #16 attempt 2 (no-shift reference): **not reproduced**. Bad departs 3/3 at idx 457 (margin
+  4.61) and degenerates; fix also departs 3/3, at idx 468 (0.83 / 0.12).
+- #17 **parked**: not reproduced on 1B; reported on 12B/26B.
+- #18: **not reproduced**. Bad and fix both diverge 3/3 at idx 0 (state-free margin 0.163), with
+  different texts. One-chunk control 0/3, but logprobs differ by up to 0.329.
+- #14 attempt 1 was invalid: the 2024 repetition penalty sees the prompt only with
+  `cache_prompt: true`. Attempt 2, with penalties off: **reproduced**. Bad 3/3 (idx 10), fix 0/3,
+  control and first-request check exact.
+
+**Next** — Abhiram decides on the blocked upstream #13 test (TLS build or harness change). #15,
+#19, #20 are not started.
+
 ## 2026-12-18 — T7 step 5, repro #13, #16 and #17 — *Claude Code (Opus 5.5)*
 
 **Done**
