@@ -34,7 +34,9 @@ Suggested build order: #13, #14, #16, #18, then the rest. #20 is the weakest.
   may not work with them unchanged (unverified).
 - **Overlapping bugs.** #15 and #20 have bad and fix commits that still contain the #14 bug. Do
   not use an identical repeated prompt as the healthy control there.
-- **Models outside `scripts/models.tsv`** (#13, #16, #17, #19) have no pinned revision or hash.
+- **Models outside `scripts/models.tsv`** (#16, #17, #19) have no pinned revision or hash.
+  The #13 model and LoRA were added on 2026-12-19 (rows `stories15m-moe` and
+  `stories15m-moe-lora-shakespeare`, see Models).
 
 ## Candidates
 
@@ -574,7 +576,10 @@ Full output of `engines/<sha12>/cpu/bin/llama-server --help` (stdout and stderr)
 ## Models
 
 Downloaded on 2026-12-18 with `curl --fail -L https://huggingface.co/<repo>/resolve/<revision>/<filename>`
-into `models/` (not in git). We computed each sha256 with `sha256sum`. `scripts/models.tsv` is unchanged.
+into `models/` (not in git). We computed each sha256 with `sha256sum`. On 2026-12-19 the two
+stories15M_MOE rows were added to `scripts/models.tsv` with these revisions and hashes (copied
+from `sha256sum` output). TinyLlama Q4_K_M was already there; Gemma 3 1B Q8_0 is not (only its
+Q4_K_M is).
 
 | Repo | Revision | Filename | sha256 | Used by |
 |---|---|---|---|---|
