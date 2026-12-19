@@ -316,6 +316,120 @@ Commands:
 uv run python -m regressions.13.repro --attempt 2 --server-bin engines/5a4afd80779b/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13-a2/buggy.json --runs 3
 uv run python -m regressions.13.repro --attempt 2 --server-bin engines/58a4a6b49ccc/cpu/bin/llama-server --model models/stories15M_MOE-F16.gguf --lora models/moe_shakespeare15M.gguf --out runs/repro-13-a2/fixed.json --runs 3
 ```
+
+### #13 attempt 2 — results: **reproduced** by the declared rule
+
+All 3 prompts meet the rule on the verdict side (step 2): bad diverges in `3/3` runs for each
+prompt and fix in `0/3`. The scale-0 healthy control is `0/3` on both commits for every prompt.
+On the bad commit, step 2 reuses the KV that step 1b computed at scale 1 (`cache_n` 50 or 36,
+one token short of the prompt). On the fix it reuses nothing (`cache_n` 0). The LoRA changes
+every prompt's state-free output at token 0. As in attempt 1, step 3 does not diverge on
+either commit and step 5b diverges only on bad. The smallest verdict-side margin is `0.0856`
+(p2, stateful side). No `LLAMA_*` or `GGML_*` variables were set, so none were stripped. The
+argv template is the same as attempt 1 (`argv_template` in each JSON).
+
+#### Bad `5a4afd80779ba51166b59986e61a0bfbb9e1a4c6` (binary `4cd9ec82898d63c5…`, model `1240dfc1957df9f3…`, LoRA `d1e0617d7e10de96…`), 3 runs
+
+`p1_sonnet18` (51 prompt tokens)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Step 2 vs state-free scale 0 (verdict side)** | `3/3` | idx `0` (`2296` vs `2688`) | `0.6901` / `0.1511` | `null` |
+| Control: scale 0 kept, reuse vs state-free scale 0 | `0/3` | — | — | `6.02e-05` |
+| Step 4 vs state-free scale 1 (control, as attempt 1) | `0/3` | — | — | `0.0003333` |
+| Step 3 vs state-free scale 1 | `0/3` | — | — | `0.0003333` |
+| Step 5b vs state-free scale 1 | `3/3` | idx `1` (`6246` vs `29908`) | `0.7006` / `0.9882` | `0.5367` |
+| State-free scale 0 vs scale 1 (LoRA has an effect) | `3/3` | idx `0` (`13` vs `2296`) | `2.379` / `0.6901` | `null` |
+
+`cache_n` per step (1a, 1b, 2, 3, 4, 5a, 5b): [0, 0, 50, 50, 50, 0, 50]; control reuse `cache_n`: [50]
+
+`p2_sonnet73` (51 prompt tokens)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Step 2 vs state-free scale 0 (verdict side)** | `3/3` | idx `0` (`1` vs `2193`) | `0.1348` / `0.0856` | `null` |
+| Control: scale 0 kept, reuse vs state-free scale 0 | `0/3` | — | — | `3e-05` |
+| Step 4 vs state-free scale 1 (control, as attempt 1) | `0/3` | — | — | `0.0006496` |
+| Step 3 vs state-free scale 1 | `0/3` | — | — | `0.0006496` |
+| Step 5b vs state-free scale 1 | `3/3` | idx `3` (`15409` vs `5360`) | `0.948` / `0.4278` | `0.75` |
+| State-free scale 0 vs scale 1 (LoRA has an effect) | `3/3` | idx `0` (`13` vs `1`) | `4.104` / `0.1348` | `null` |
+
+`cache_n` per step (1a, 1b, 2, 3, 4, 5a, 5b): [0, 0, 50, 50, 50, 0, 50]; control reuse `cache_n`: [50]
+
+`p3_sonnet116` (37 prompt tokens)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Step 2 vs state-free scale 0 (verdict side)** | `3/3` | idx `0` (`739` vs `13`) | `0.2662` / `0.3302` | `null` |
+| Control: scale 0 kept, reuse vs state-free scale 0 | `0/3` | — | — | `2.992e-05` |
+| Step 4 vs state-free scale 1 (control, as attempt 1) | `0/3` | — | — | `0.0005181` |
+| Step 3 vs state-free scale 1 | `0/3` | — | — | `0.0005181` |
+| Step 5b vs state-free scale 1 | `3/3` | idx `1` (`11760` vs `29902`) | `0.05878` / `2.422` | `0.2656` |
+| State-free scale 0 vs scale 1 (LoRA has an effect) | `3/3` | idx `0` (`13` vs `739`) | `2.998` / `0.2662` | `null` |
+
+`cache_n` per step (1a, 1b, 2, 3, 4, 5a, 5b): [0, 0, 36, 36, 36, 0, 36]; control reuse `cache_n`: [36]
+
+
+#### Fix `58a4a6b49ccc5a8915da562e8f384760c817d8d9` (binary `7e233c1ad9d59c37…`, model `1240dfc1957df9f3…`, LoRA `d1e0617d7e10de96…`), 3 runs
+
+`p1_sonnet18` (51 prompt tokens)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Step 2 vs state-free scale 0 (verdict side)** | `0/3` | — | — | `0` |
+| Control: scale 0 kept, reuse vs state-free scale 0 | `0/3` | — | — | `6.02e-05` |
+| Step 4 vs state-free scale 1 (control, as attempt 1) | `0/3` | — | — | `0.0003333` |
+| Step 3 vs state-free scale 1 | `0/3` | — | — | `0` |
+| Step 5b vs state-free scale 1 | `0/3` | — | — | `0` |
+| State-free scale 0 vs scale 1 (LoRA has an effect) | `3/3` | idx `0` (`13` vs `2296`) | `2.379` / `0.6901` | `null` |
+
+`cache_n` per step (1a, 1b, 2, 3, 4, 5a, 5b): [0, 0, 0, 0, 50, 0, 0]; control reuse `cache_n`: [50]
+
+`p2_sonnet73` (51 prompt tokens)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Step 2 vs state-free scale 0 (verdict side)** | `0/3` | — | — | `0` |
+| Control: scale 0 kept, reuse vs state-free scale 0 | `0/3` | — | — | `3e-05` |
+| Step 4 vs state-free scale 1 (control, as attempt 1) | `0/3` | — | — | `0.0006496` |
+| Step 3 vs state-free scale 1 | `0/3` | — | — | `0` |
+| Step 5b vs state-free scale 1 | `0/3` | — | — | `0` |
+| State-free scale 0 vs scale 1 (LoRA has an effect) | `3/3` | idx `0` (`13` vs `1`) | `4.104` / `0.1348` | `null` |
+
+`cache_n` per step (1a, 1b, 2, 3, 4, 5a, 5b): [0, 0, 0, 0, 50, 0, 0]; control reuse `cache_n`: [50]
+
+`p3_sonnet116` (37 prompt tokens)
+
+| Comparison | Divergent runs | First divergent token | Margins (baseline / stateful) | Max same-token logprob diff before divergence |
+|---|---|---|---|---|
+| **Step 2 vs state-free scale 0 (verdict side)** | `0/3` | — | — | `0` |
+| Control: scale 0 kept, reuse vs state-free scale 0 | `0/3` | — | — | `2.992e-05` |
+| Step 4 vs state-free scale 1 (control, as attempt 1) | `0/3` | — | — | `0.0005181` |
+| Step 3 vs state-free scale 1 | `0/3` | — | — | `0` |
+| Step 5b vs state-free scale 1 | `0/3` | — | — | `0` |
+| State-free scale 0 vs scale 1 (LoRA has an effect) | `3/3` | idx `0` (`13` vs `739`) | `2.998` / `0.2662` | `null` |
+
+`cache_n` per step (1a, 1b, 2, 3, 4, 5a, 5b): [0, 0, 0, 0, 36, 0, 0]; control reuse `cache_n`: [36]
+
+
+**Upstream test, not run to its assertions.** The command was run 3 times per binary from the
+exported `tools/server/tests` of `58a4a6b49ccc5a8915da562e8f384760c817d8d9`, unmodified:
+`LLAMA_SERVER_BIN_PATH=<bin> python -m pytest -x unit/test_lora.py::test_lora_global_change_clears_slot_cache`
+(pytest 8.3, Python 3.11, versions from its `requirements.txt`). All 6 runs ended
+`1 error in 0.05s`, during setup and not in the test. The session fixture
+`ServerPreset.load_all()` first starts every preset with `--hf-repo`, so the server downloads
+the models itself. Our builds have `-DLLAMA_OPENSSL=OFF` and the server exits:
+
+```
+E get_repo_commit: error: HTTPS is not supported. Please rebuild with one of:
+...
+E srv  server_run_i: exiting due to model loading error
+RuntimeError: Server process died with return code 1
+```
+
+So the expected "bad fails 3/3, fix passes 3/3" was **not checked**. Running the test would need
+either a TLS-enabled build (a different binary from the one above) or a change to the harness.
+Neither was done; that choice is open. Raw output is in `runs/repro-13-a2/upstream-test-*.txt`.
 ### #16 — verdict: **not reproduced** by the T6 rule (bad 3/3, fix also 3/3)
 
 Gemma 3 1B Q8_0, ctx 512, one slot. Turn 1 is 480 prompt tokens plus 64 generated
