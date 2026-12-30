@@ -887,6 +887,37 @@ uv run python -m regressions.14.repro --attempt 2 --server-bin engines/7c777fcd5
 `in cache / to process` log lines (stateful; control): [[[0, 0, 79], [0, 79, 0]], [[0, 0, 79], [0, 79, 17]]]; repeated request `tokens_evaluated` 79, `prompt_n` 0
 
 
+### T8 round 2 calibration prompts for #13 and #14 — declared on 2026-12-30, before any run
+
+For T8 round 2 ("T7 candidates" in `docs/tasks/T8-regression-evaluation.md`). Committed and
+pushed on their own, before the code that reads them. **No run has been made with these
+prompts**, and no server or tokenizer was started to write them.
+
+- **Files:** `regressions/13/calib_prompts.jsonl` (`id`, `group`, `prompt`; SHA-256
+  `5c0db4ea83ac7b95b4f7e5fb582099905e2be01b5559bed9a88e76f45f7710a4`) and
+  `regressions/14/calib_prompts.jsonl` (`id`, `group`, `prompt`, `suffix`; SHA-256
+  `a72085b2fcf9cf7ca4673af0d0890beee90e377686b4b282767d38000dcb5339`). 48 prompts each.
+- **New:** none is a prompt or suffix from #13 attempt 1 or 2, #14 attempts 1 and 2, or the
+  `calib_prompts.jsonl` files on PR #17. No two share an opening word, and no opening word is
+  one those texts start with. #13: original English verse in the style of the attempt-2
+  sonnets (28–36 words), not quotations. #14: an original narrative paragraph in the style of
+  its `PROMPT` (58–70 words), plus a one-sentence `suffix` for the healthy control.
+- **Halves (T4 rule):** `fitting` when the first hex digit of SHA-256 of the id is even, else
+  `held_out`. Every id started as `c13-NNa` / `c14-NNa`. While the halves differed, the
+  highest-numbered id of the larger half moved its last letter forward to the first letter
+  that put it in the other half. Result: 24 `fitting` and 24 `held_out` in each file.
+- **Bug arm, #13:** step 2 (scale 0 with `cache_prompt: true`, after 1a at scale 0 and 1b at
+  scale 1 with caching off, on one fresh server) against the state-free scale-0 run, as in
+  attempt 2.
+- **Bug arm, #14:** the repeated identical request (P with `cache_prompt: true`, then the same
+  request again on the same server) against a fresh state-free server given P, as in attempt 2.
+- **Settings:** attempt 2 for both, unchanged. #13: the attempt-2 argv template,
+  `greedy_params()` with seed 42, `n_predict` 16, prompt sent as token ids from that commit's
+  `/tokenize` with `add_special: true`. #14: the 2024 argv, `n_predict` 64,
+  `legacy.NEUTRAL_PENALTIES` on every request. Control arms are recorded as in attempt 2 (for
+  #14 with each prompt's own `suffix`) and never decide D8.
+
+
 ## Build status
 
 Each commit was built on 2026-12-18 with `SBV_JOBS=2 scripts/build_at_commit.sh <commit> cpu`, one at a
