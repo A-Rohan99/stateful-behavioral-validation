@@ -9,7 +9,8 @@ Full specifications are in `docs/tasks/`.
 - [ ] T7 (Rohan): new regressions — 8 candidates in `docs/regressions-new.md`, list approved;
       #13, #16, #17, #18, #14 built (status in that file); #15, #19, #20 next;
       repro (numbers in that file): #13 attempt 2 and #14 attempt 2 reproduced; #16, #18 not
-      reproduced; #17 parked; upstream #13 test blocked (no TLS in our builds)
+      reproduced; #17 parked; upstream #13 test blocked (no TLS in our builds);
+      T8 round 2: #13 and #14 calibration prompts committed and `--prompts` added, not run
 - [x] T2 (Shiva): catalogue of historical state-dependent llama.cpp regressions, with at
       least two buggy/fixed commit pairs built
 

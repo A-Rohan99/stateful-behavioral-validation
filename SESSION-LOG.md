@@ -2,6 +2,30 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-30 — T8 round 2 prep for #13 and #14: prompts and `--prompts` — *Claude Code (Opus 5.5)*
+
+**Done**
+- Merged `upstream/main` (`cc36273`, PR #24) into `feat/new-regressions` (`1b24b81`).
+  `SESSION-LOG.md` keeps every line of both parents, ours on top: a line-multiset check found
+  0 lines of either parent missing, and the merge only adds lines to each (71 / 105). PR #15
+  marked ready for review.
+- `regressions/13/calib_prompts.jsonl` and `regressions/14/calib_prompts.jsonl`: 48 new
+  prompts each (#14 with a `suffix`), 24 `fitting` / 24 `held_out` by the T4 SHA-256 rule,
+  declared in `docs/regressions-new.md` and pushed on their own (`0f7678b`) before any code
+  that reads them. No server, tokenizer or run was started.
+- `--prompts`, `--prompt-group` and `--limit` in `regressions/13/repro.py` and
+  `regressions/14/repro.py`, shaped like `regressions/10/repro.py` on PR #17;
+  `regressions/prompt_runs.py` (shared driver); `regressions/prompts.py` (exact copies of
+  PR #17's helpers, to be replaced by `common.py` once PR #17 merges);
+  `tests/unit/test_prompt_runs.py` (27 tests, fakes only). `common.py` unchanged.
+
+**Found**
+- Without `--prompts` the output is unchanged: a fake-backed run of #13 and #14, attempts 1
+  and 2, gave a byte-identical output tree before and after the change.
+
+**Next** — T8 round 2 runs of #13 and #14 on Abhiram's laptop, with `--attempt 2 --runs 1`
+and the committed prompt files (fixed: all 48; buggy: `--prompt-group held_out`).
+
 ## 2026-12-19 — T7 follow-up: #13 attempt 2, #16 redesign, #17 parked, #18, #14 — *Claude Code (Opus 5.5)*
 
 **Done**
