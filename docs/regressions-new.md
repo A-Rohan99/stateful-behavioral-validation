@@ -929,6 +929,11 @@ prompts**, and no server or tokenizer was started to write them.
   hide a divergence.
 - **Status:** no #14 round-2 run has been made. The code for this comes later, with the
   round-2 wiring.
+- **Withdrawn (note added 2026-12-30):** #14 was withdrawn from T8 round 2 on 2026-12-30,
+  before any round-2 run (`docs/tasks/T8-regression-evaluation.md`, "#14 withdrawn"). It is
+  reported only as reproduced under the T6 rule and is not counted for D8. The token-id
+  decision above and the 48 #14 prompts in `regressions/14/calib_prompts.jsonl` are
+  therefore unused; they and the #14 code are kept as they are.
 
 ### #13 round 2 planned arms — declared on 2026-12-30, before any #13 round-2 run
 
@@ -953,7 +958,8 @@ counts planned arms; a failed arm never lowers it):
   the per-request `cache_prompt`; the converter records both as normalizations.
 - **Runs:** `--attempt 2 --runs 1`, fixed commit `58a4a6b49ccc5a8915da562e8f384760c817d8d9`
   on all 48 prompts, bad commit `5a4afd80779ba51166b59986e61a0bfbb9e1a4c6` on `held_out`.
-  #14 is on hold and not part of this.
+  #14 is on hold and not part of this. (It has since been withdrawn from round 2: see the
+  "Withdrawn" note under "#14 round 2 token ids" above.)
 
 
 ## Build status

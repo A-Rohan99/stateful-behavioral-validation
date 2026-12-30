@@ -2,6 +2,20 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-30 — Merge `upstream/main` (`6a1bdd8`, #14 withdrawn) and record the withdrawal — *Claude Code (Opus 5.5)*
+
+**Done**
+- Merged `upstream/main` at `6a1bdd8` (PR #28). The only conflict was `SESSION-LOG.md`: every
+  entry from both sides kept, newest first; 0 lines from either side missing from the merge.
+- `docs/regressions-new.md`: dated note under the #14 round-2 token-id decision. #14 was
+  withdrawn from round 2 on 2026-12-30, before any round-2 run, so the token-id decision and
+  the 48 #14 prompts are unused; earlier text, prompts and #14 code kept. The #13 planned-arms
+  section's "on hold" line now points to that note. `TODO.md` #14 line updated.
+- No code changes. #13 stays as wired. Full check: 819 passed, 12 deselected.
+
+**Next**
+- Maintainer approval of the fork CI run; then the #13 round-2 runs (not run here).
+
 ## 2026-12-30 — T8 round 2: #14 withdrawn — *Claude (lead, chat)*
 
 - #14 leaves round 2 before any run: its 2024 replies can't be parsed by sbv's client. It's
