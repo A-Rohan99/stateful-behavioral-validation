@@ -2,6 +2,39 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-30 — T8 round 2 wiring for #13 (`to_pairs`, runner, k = 2) — *Claude Code (Opus 5.5)*
+
+**Done**
+- `upstream/main` had not moved past `0344430`; no merge.
+- `docs/regressions-new.md` (own commit, before any #13 round-2 run): the two planned arms of
+  #13 `attempt2`, bug arm `step2_vs_state_free_scale0` and healthy control
+  `control_scale0_vs_state_free_scale0`, so k = 2; the other comparisons are skipped.
+- `regressions/to_pairs.py`: `_extract_c13`. Requests come from the record's request traces
+  (each checked against the declared cache/LoRA-scale pattern and `prompt_token_ids`; a
+  mismatch raises), sides keep the `ineligible_sides` labels, evidence goes through
+  `_arm_evidence`, server is the attempt-2 settings, and the step-list limits (LoRA scale
+  changes, per-request `cache_prompt`, re-sent prompt, extra flags) are normalizations. Other
+  comparisons are listed in `skipped_non_replay_comparisons` / `skipped_unplanned_comparisons`
+  (the latter key only for #13).
+- `scripts/run_regressions.sh`: #13 in `--round2` only (and in its default list), variant
+  `attempt2`, fixed all 48 / buggy `held_out`, `--attempt 2 --lora`; LoRA fetched with
+  `download_models.sh` when missing, a failure recorded like the model's but with the real exit
+  code. T6 mode rejects 13 with a message. `BUG_ARMS` / `EXPECTED_VARIANT_ARMS` have #13.
+- `tests/unit/test_round2_c13.py`: 15 tests, synthetic only (the real #13 repro on a fake
+  server, then `to_pairs`, `sbv verdict` and `--heldout`; the runner with stubbed uv, build and
+  download).
+
+**Found**
+- With stubs, the runner's commands, normalized manifest and round-2 summary for 10, 5, 3, 6,
+  1 and 9 are identical before and after, in both modes.
+- Synthetic full path: buggy bug arm ANOMALOUS 24/24, control CONSISTENT 24/24; fixed held-out
+  0/24 on each arm, pooled 0/48.
+- Pre-existing, not changed: in `run_row`, `exit=$?` inside `if ! cmd; then` is always 0, so a
+  failed model download, build or repro is recorded with exit code 0.
+
+**Next** — the #13 round-2 runs (`scripts/run_regressions.sh --round2 <out> 13`) on Abhiram's
+laptop; #14 waits for his decision on the 2024 replies.
+
 ## 2026-12-30 — T8 round 2 for #13 and #14: #14 token-id decision, helpers from `common.py` — *Claude Code (Opus 5.5)*
 
 **Done**
