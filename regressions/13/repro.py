@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any
 
 from regressions.common import (
+    PromptCase,
+    PromptDataset,
     RunArtifacts,
     compare_runs,
     completion_to_dict,
@@ -49,7 +51,6 @@ from regressions.prompt_runs import (
     load_prompt_args,
     run_prompt_dataset,
 )
-from regressions.prompts import PromptCase, PromptDataset
 from sbv.client import Completion, parse_completion
 from sbv.config import ServerSettings, server_argv
 from sbv.server import Server

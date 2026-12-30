@@ -2,6 +2,33 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-30 — T8 round 2 for #13 and #14: #14 token-id decision, helpers from `common.py` — *Claude Code (Opus 5.5)*
+
+**Done**
+- Merged `upstream/main` (`9ef0d50`, PR #27, including PR #17) into `feat/new-regressions`
+  (`8c9fa2d`). `SESSION-LOG.md` keeps every line of both parents. The new entries of both
+  sides are interleaved newest first, by the commit that added each; the older history keeps
+  its order. A line-multiset check found 0 lines of either parent missing, and the merge only
+  adds lines to each (62 / 129).
+- `docs/regressions-new.md`: the lead's #14 token-id decision (one interning table for both
+  builds; prompt identity is the 2024 server's `/tokenize` ids, `add_bos=false`, recorded as
+  returned; limitation; no #14 round-2 run yet), in its own commit. Line 2896 and the
+  `add_bos=false` call were checked in the local sources of `e5ca3937c685` and `7c777fcd5dd4`.
+- `regressions/prompt_runs.py`, `regressions/13/repro.py`, `regressions/14/repro.py` and
+  `tests/unit/test_prompt_runs.py` now import the prompt helpers from `regressions/common.py`
+  (identical to the deleted copies, checked by AST). `regressions/prompts.py` deleted; its
+  mention in the entry below is history.
+
+**Found**
+- Output unchanged: a fake-backed run of #13 and #14 (attempts 1 and 2, and `--prompts` with
+  all, `fitting`, `held_out`, `--limit` and `--runs 2`) gave a byte-identical output tree
+  before and after the switch.
+- All 96 ids in the two `calib_prompts.jsonl` files pass `_sanitize_case_id` in
+  `regressions/to_pairs.py` unchanged; none renamed.
+
+**Next** — the #14 round-2 interning and `/tokenize` wiring, then the T8 round 2 runs of #13
+and #14 on Abhiram's laptop.
+
 ## 2026-12-30 — T8 round 2: k counts planned arms — *Claude (lead, chat)*
 
 - Before any paper run: Bonferroni k is the number of planned arms, so a failed arm never

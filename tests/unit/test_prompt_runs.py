@@ -13,9 +13,8 @@ import pytest
 # only puts tests/ on the path; the scripts themselves run with `python -m` from the root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from regressions.common import Provenance
+from regressions.common import Provenance, load_prompt_dataset, prompt_half_for_id
 from regressions.legacy import LegacyCompletion
-from regressions.prompts import load_prompt_dataset, prompt_half_for_id
 from sbv.client import Completion
 
 ROOT = Path(__file__).resolve().parents[2]

@@ -14,11 +14,11 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from regressions.common import RunArtifacts, write_record
-from regressions.prompts import (
+from regressions.common import (
     PROMPT_GROUP_CHOICES,
     PromptCase,
     PromptDataset,
+    RunArtifacts,
     check_short_generation,
     load_prompt_dataset,
     log_early_eos,
@@ -26,6 +26,7 @@ from regressions.prompts import (
     resolve_prompt_out_paths,
     summarize_eligibility,
     write_prompts_index,
+    write_record,
 )
 
 ELIGIBILITY_KEYS = ("eligible", "ineligible_reason", "ineligible_sides")

@@ -31,7 +31,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from regressions.common import RunArtifacts, compare_runs, load_provenance, run_fresh_trials
+from regressions.common import (
+    PromptCase,
+    PromptDataset,
+    RunArtifacts,
+    compare_runs,
+    load_provenance,
+    run_fresh_trials,
+)
 from regressions.legacy import (
     ABSENT_FLAGS,
     ABSENT_REQUEST_FIELDS,
@@ -48,7 +55,6 @@ from regressions.prompt_runs import (
     load_prompt_args,
     run_prompt_dataset,
 )
-from regressions.prompts import PromptCase, PromptDataset
 from sbv.server import Server
 
 PROMPT = (
