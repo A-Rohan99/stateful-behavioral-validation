@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import os
 import re
 import shutil
@@ -65,9 +66,12 @@ class SideData:
     truncated: bool
     tokens_evaluated: int
     tokens_cached: int
-    alignment: str
+    alignment: str | None
     server_args: list[str]
     early_eos: dict[str, Any] | None
+    null_indexes: tuple[int, ...] | None = None
+    ambiguous_indexes: tuple[int, ...] | None = None
+    non_finite_indexes: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -80,7 +84,9 @@ class ArmData:
     normalizations: tuple[str, ...]
     stateful: SideData
     replay: SideData
-    seed: int
+    seed: int | None
+    n_probs: int | None
+    missing_evidence: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,62 @@ def _require_str(obj: Mapping[str, Any], key: str, what: str) -> str:
     if not isinstance(val, str) or not val:
         raise ValueError(f"missing or invalid string {key!r} in {what}")
     return val
+
+
+def _opt_str(obj: Mapping[str, Any], key: str) -> str | None:
+    val = obj.get(key)
+    return val if isinstance(val, str) and val else None
+
+
+def _opt_int(obj: Mapping[str, Any], key: str) -> int | None:
+    val = obj.get(key)
+    return val if type(val) is int else None
+
+
+def _require_int(obj: Mapping[str, Any], key: str, what: str) -> int:
+    val = obj.get(key)
+    if type(val) is not int:
+        raise ValueError(f"missing or invalid integer {key!r} in {what}")
+    return val
+
+
+def _parse_optional_index_list(
+    obj: Mapping[str, Any], key: str, what: str
+) -> tuple[int, ...] | None:
+    """Read an optional list of integer token indexes verbatim."""
+    raw = obj.get(key)
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not all(type(x) is int for x in raw):
+        raise ValueError(f"invalid {key!r} in {what}")
+    return tuple(raw)
+
+
+def _parse_client_non_finite_indexes(
+    obj: Mapping[str, Any], what: str, *, key: str = "non_finite_indexes"
+) -> tuple[int, ...]:
+    """Read client-recorded non_finite_indexes verbatim; never infer from null or floats."""
+    parsed = _parse_optional_index_list(obj, key, what)
+    return () if parsed is None else tuple(sorted(set(parsed)))
+
+
+def _arm_evidence(
+    stateful: SideData, replay: SideData
+) -> tuple[int | None, int | None, tuple[str, ...]]:
+    missing: list[str] = []
+    if stateful.alignment is None or replay.alignment is None:
+        missing.append("alignment")
+    st_seed = _opt_int(stateful.request, "seed")
+    rp_seed = _opt_int(replay.request, "seed")
+    if st_seed is None or rp_seed is None:
+        missing.append("seed")
+    st_np = _opt_int(stateful.request, "n_probs")
+    rp_np = _opt_int(replay.request, "n_probs")
+    if st_np is None or rp_np is None:
+        missing.append("n_probs")
+    seed = rp_seed if (st_seed is not None and rp_seed is not None) else None
+    n_probs = rp_np if (st_np is not None and rp_np is not None) else None
+    return seed, n_probs, tuple(missing)
 
 
 def _base_server_settings(**overrides: Any) -> ServerSettings:
@@ -184,12 +246,36 @@ def _clean_request(
     strip_keys: Sequence[str] = (),
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     req_map = _require_mapping(raw_req, what)
-    if "n_predict" not in req_map or type(req_map["n_predict"]) is not int:
-        raise ValueError(f"missing integer 'n_predict' in {what}")
+    _require_int(req_map, "n_predict", what)
     drop = {"prompt", *strip_keys}
     removed = tuple(sorted(k for k in drop if k != "prompt" and k in req_map))
     cleaned = {k: v for k, v in req_map.items() if k not in drop}
     return cleaned, removed
+
+
+def _json_safe_logprob(value: object, *, what: str) -> float | None:
+    """Keep None as None; encode raw non-finite floats as None for RunStore without flagging."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        num = float(value)
+        return num if math.isfinite(num) else None
+    raise ValueError(f"invalid logprob value {value!r} in {what}")
+
+
+def _validate_top_entry(entry: object, *, what: str) -> list[dict[str, Any]] | None:
+    if entry is None:
+        return None
+    if not isinstance(entry, list):
+        raise ValueError(f"invalid top_logprobs entry in {what}")
+    parsed: list[dict[str, Any]] = []
+    for cand in entry:
+        if not isinstance(cand, Mapping):
+            raise ValueError(f"invalid top_logprobs candidate in {what}")
+        parsed.append(
+            {"id": int(cand["id"]), "logprob": _json_safe_logprob(cand.get("logprob"), what=what)}
+        )
+    return parsed
 
 
 def _validate_completion_arrays(
@@ -203,23 +289,8 @@ def _validate_completion_arrays(
         raise ValueError(f"logprobs length mismatch in {what}")
     if not isinstance(raw_tops, list) or len(raw_tops) != len(tokens):
         raise ValueError(f"top_logprobs length mismatch in {what}")
-    lps = [None if v is None else float(v) for v in raw_lps]
-    tops: list[list[dict[str, Any]] | None] = []
-    for entry in raw_tops:
-        if entry is None:
-            tops.append(None)
-        elif isinstance(entry, list):
-            tops.append(
-                [
-                    {
-                        "id": int(c["id"]),
-                        "logprob": None if c["logprob"] is None else float(c["logprob"]),
-                    }
-                    for c in entry
-                ]
-            )
-        else:
-            raise ValueError(f"invalid top_logprobs entry in {what}")
+    lps = [_json_safe_logprob(raw_lp, what=what) for raw_lp in raw_lps]
+    tops = [_validate_top_entry(entry, what=what) for entry in raw_tops]
     return lps, tops
 
 
@@ -260,6 +331,9 @@ def _side_from_completion(comp_obj: object, ctx: SideContext) -> SideData:
     lps, tops = _validate_completion_arrays(
         tokens, comp.get("logprobs"), comp.get("top_logprobs"), what=ctx.label
     )
+    null_idxs = _parse_optional_index_list(comp, "null_indexes", ctx.label)
+    amb_idxs = _parse_optional_index_list(comp, "ambiguous_indexes", ctx.label)
+    non_finite = _parse_client_non_finite_indexes(comp, ctx.label)
     stop_type = _require_str(comp, "stop_type", ctx.label)
     truncated = comp.get("truncated")
     if type(truncated) is not bool:
@@ -286,9 +360,12 @@ def _side_from_completion(comp_obj: object, ctx: SideContext) -> SideData:
         truncated=truncated,
         tokens_evaluated=evaluated,
         tokens_cached=cached,
-        alignment=str(comp.get("alignment", "exact")),
+        alignment=_opt_str(comp, "alignment"),
         server_args=ctx.server_args,
         early_eos=early,
+        null_indexes=null_idxs,
+        ambiguous_indexes=amb_idxs,
+        non_finite_indexes=non_finite,
     )
 
 
@@ -304,6 +381,9 @@ def _side_from_c10_stream(
     lps, tops = _validate_completion_arrays(
         tokens, st.get("stream_logprobs"), st.get("stream_top_logprobs"), what="stateful"
     )
+    null_idxs = _parse_optional_index_list(st, "stream_null_indexes", "stateful")
+    amb_idxs = _parse_optional_index_list(st, "stream_ambiguous_indexes", "stateful")
+    non_finite = _parse_client_non_finite_indexes(st, "stateful", key="stream_non_finite_indexes")
     chunks = st.get("stream_chunks")
     if not isinstance(chunks, list) or not chunks:
         raise ValueError("missing non-empty stateful.stream_chunks")
@@ -341,9 +421,12 @@ def _side_from_c10_stream(
         truncated=truncated,
         tokens_evaluated=evaluated,
         tokens_cached=cached,
-        alignment="exact",
+        alignment=_opt_str(st, "stream_alignment"),
         server_args=argv,
         early_eos=early,
+        null_indexes=null_idxs,
+        ambiguous_indexes=amb_idxs,
+        non_finite_indexes=non_finite,
     )
 
 
@@ -380,7 +463,9 @@ def _extract_c10(rec: Mapping[str, Any]) -> list[ArmData]:
             normalizations=tuple(f"stripped {k} from stateful request" for k in st_norm),
             stateful=stateful,
             replay=replay,
-            seed=int(sf_req.get("seed", 0)),
+            seed=_arm_evidence(stateful, replay)[0],
+            n_probs=_arm_evidence(stateful, replay)[1],
+            missing_evidence=_arm_evidence(stateful, replay)[2],
         )
     ]
 
@@ -429,7 +514,9 @@ def _extract_c5(rec: Mapping[str, Any]) -> list[ArmData]:
                 normalizations=(),
                 stateful=st_side,
                 replay=c_side,
-                seed=int(sf_req.get("seed", 0)),
+                seed=_arm_evidence(st_side, c_side)[0],
+                n_probs=_arm_evidence(st_side, c_side)[1],
+                missing_evidence=_arm_evidence(st_side, c_side)[2],
             )
         )
     return arms
@@ -476,7 +563,9 @@ def _extract_c3(rec: Mapping[str, Any]) -> list[ArmData]:
                 normalizations=(),
                 stateful=st_side,
                 replay=c_side,
-                seed=int(verify_req.get("seed", 0)),
+                seed=_arm_evidence(st_side, c_side)[0],
+                n_probs=_arm_evidence(st_side, c_side)[1],
+                missing_evidence=_arm_evidence(st_side, c_side)[2],
             )
         )
     return arms
@@ -543,9 +632,11 @@ def _extract_c6(rec: Mapping[str, Any]) -> list[ArmData]:
             turn_index=1,
             n_predict=n_pred,
             normalizations=slot_note,
-            stateful=_c6_side(a_case, "a_multistream_slot1", a_req, shift_prompt),
-            replay=_c6_side(c_case, "c_single_stream", c_req_no_slot, shift_prompt),
-            seed=int(c_req.get("seed", 0)),
+            stateful=(a_side := _c6_side(a_case, "a_multistream_slot1", a_req, shift_prompt)),
+            replay=(c_no_slot := _c6_side(c_case, "c_single_stream", c_req_no_slot, shift_prompt)),
+            seed=_arm_evidence(a_side, c_no_slot)[0],
+            n_probs=_arm_evidence(a_side, c_no_slot)[1],
+            missing_evidence=_arm_evidence(a_side, c_no_slot)[2],
         ),
         ArmData(
             arm="b_vs_c",
@@ -554,9 +645,11 @@ def _extract_c6(rec: Mapping[str, Any]) -> list[ArmData]:
             turn_index=1,
             n_predict=n_pred,
             normalizations=(),
-            stateful=_c6_side(b_case, "b_multistream_slot0", c_req, shift_prompt),
-            replay=_c6_side(c_case, "c_single_stream", c_req, shift_prompt),
-            seed=int(c_req.get("seed", 0)),
+            stateful=(b_side := _c6_side(b_case, "b_multistream_slot0", c_req, shift_prompt)),
+            replay=(c_slot := _c6_side(c_case, "c_single_stream", c_req, shift_prompt)),
+            seed=_arm_evidence(b_side, c_slot)[0],
+            n_probs=_arm_evidence(b_side, c_slot)[1],
+            missing_evidence=_arm_evidence(b_side, c_slot)[2],
         ),
         ArmData(
             arm="control_no_shift_2stream_vs_1stream",
@@ -565,9 +658,15 @@ def _extract_c6(rec: Mapping[str, Any]) -> list[ArmData]:
             turn_index=0,
             n_predict=n_pred,
             normalizations=ctrl_note,
-            stateful=_c6_side(ctrl2_case, "control_2stream_no_shift", ctrl_req, ctrl_prompt),
-            replay=_c6_side(ctrl1_case, "control_1stream_no_shift", ctrl_req, ctrl_prompt),
-            seed=int(ctrl_req.get("seed", 0)),
+            stateful=(
+                ctrl2 := _c6_side(ctrl2_case, "control_2stream_no_shift", ctrl_req, ctrl_prompt)
+            ),
+            replay=(
+                ctrl1 := _c6_side(ctrl1_case, "control_1stream_no_shift", ctrl_req, ctrl_prompt)
+            ),
+            seed=_arm_evidence(ctrl2, ctrl1)[0],
+            n_probs=_arm_evidence(ctrl2, ctrl1)[1],
+            missing_evidence=_arm_evidence(ctrl2, ctrl1)[2],
         ),
     ]
 
@@ -616,7 +715,9 @@ def _extract_c1(rec: Mapping[str, Any]) -> list[ArmData]:
             normalizations=(),
             stateful=a_side,
             replay=c_side,
-            seed=int(sf_req.get("seed", 0)),
+            seed=_arm_evidence(a_side, c_side)[0],
+            n_probs=_arm_evidence(a_side, c_side)[1],
+            missing_evidence=_arm_evidence(a_side, c_side)[2],
         ),
         ArmData(
             arm="b_vs_c",
@@ -630,7 +731,9 @@ def _extract_c1(rec: Mapping[str, Any]) -> list[ArmData]:
             normalizations=(),
             stateful=b_side,
             replay=c_side,
-            seed=int(sf_req.get("seed", 0)),
+            seed=_arm_evidence(b_side, c_side)[0],
+            n_probs=_arm_evidence(b_side, c_side)[1],
+            missing_evidence=_arm_evidence(b_side, c_side)[2],
         ),
     ]
 
@@ -679,7 +782,9 @@ def _extract_c9(rec: Mapping[str, Any]) -> list[ArmData]:
                 normalizations=(),
                 stateful=st_side,
                 replay=c_side,
-                seed=int(sf_req.get("seed", 0)),
+                seed=_arm_evidence(st_side, c_side)[0],
+                n_probs=_arm_evidence(st_side, c_side)[1],
+                missing_evidence=_arm_evidence(st_side, c_side)[2],
             )
         )
     return arms
@@ -708,11 +813,16 @@ def _slug(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", value).strip("-") or "default"
 
 
+_VALID_CASE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
 def _sanitize_case_id(value: str) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", value).strip("_")
-    if not cleaned:
-        raise ValueError(f"cannot build valid sbv case_id from {value!r}")
-    return cleaned
+    if not _VALID_CASE_ID_RE.fullmatch(value):
+        raise ValueError(
+            f"invalid sbv case_id / prompt_id {value!r}: "
+            f"must match {_VALID_CASE_ID_RE.pattern!r} without rewriting"
+        )
+    return value
 
 
 def _toml_val(val: object) -> str:
@@ -798,12 +908,13 @@ def _build_facts_from_disk(engine_commit: str, binary_sha256: str) -> dict[str, 
 
 
 def _turn_dict(side: SideData, turn_index: int) -> dict[str, Any]:
-    null_indexes = [i for i, top in enumerate(side.top_logprobs) if top is None]
-    non_finite_indexes = [
-        i
-        for i, (lp, top) in enumerate(zip(side.logprobs, side.top_logprobs, strict=True))
-        if top is not None and (lp is None or any(c["logprob"] is None for c in top))
-    ]
+    null_indexes = (
+        list(side.null_indexes)
+        if side.null_indexes is not None
+        else [i for i, top in enumerate(side.top_logprobs) if top is None]
+    )
+    ambiguous_indexes = list(side.ambiguous_indexes) if side.ambiguous_indexes is not None else []
+    non_finite_indexes = list(side.non_finite_indexes)
     return {
         "index": turn_index,
         "request": side.request,
@@ -813,7 +924,7 @@ def _turn_dict(side: SideData, turn_index: int) -> dict[str, Any]:
         "top_logprobs": side.top_logprobs,
         "alignment": side.alignment,
         "null_indexes": null_indexes,
-        "ambiguous_indexes": [],
+        "ambiguous_indexes": ambiguous_indexes,
         "non_finite_indexes": non_finite_indexes,
         "stop_type": side.stop_type,
         "truncated": side.truncated,
@@ -935,6 +1046,77 @@ def _load_calib_index(
     return "calibration_index", units, []
 
 
+def _side_record_error(err: dict[str, Any] | None) -> dict[str, Any] | None:
+    return None if (err is None or err.get("type") == "early_eos") else err
+
+
+def _append_pair_records(
+    store: RunStore,
+    common: Mapping[str, Any],
+    st_key: str,
+    arm_data: ArmData,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    rp_key = f"{st_key}:replay-{arm_data.turn_index}"
+    st_err = arm_data.stateful.early_eos
+    rp_err = arm_data.replay.early_eos
+    for kind, key, side, err, link in (
+        ("stateful", st_key, arm_data.stateful, st_err, {"replays": [rp_key]}),
+        (
+            "replay",
+            rp_key,
+            arm_data.replay,
+            rp_err,
+            {"replay_of": {"key": st_key, "turn_index": arm_data.turn_index}},
+        ),
+    ):
+        rec_err = _side_record_error(err)
+        store.append(
+            {
+                **common,
+                "kind": kind,
+                "key": key,
+                **link,
+                "status": "error" if rec_err is not None else "ok",
+                "server_args": side.server_args,
+                "turns": [_turn_dict(side, arm_data.turn_index)],
+                "error": rec_err,
+            }
+        )
+    return st_err, rp_err
+
+
+def _missing_arm_meta(
+    first: InputUnit,
+    arm_name: str,
+    sample_arm: ArmData,
+    missing_details: list[dict[str, Any]],
+    norm_set: list[str],
+) -> dict[str, Any]:
+    return {
+        "dir": None,
+        "candidate": first.candidate,
+        "variant": first.variant,
+        "side": first.side,
+        "arm": arm_name,
+        "probe_grouped": first.probe_grouped,
+        "config_id": None,
+        "engine_commit": _require_str(first.record, "engine_commit", str(first.record_path)),
+        "model_sha256": _require_str(first.record, "model_sha256", str(first.record_path)),
+        "step_pattern": [str(s["do"]) for s in sample_arm.steps_toml if s["do"] != "corrupt"],
+        "turn_index": sample_arm.turn_index,
+        "n_predict": sample_arm.n_predict,
+        "pair_count": 0,
+        "eligible_count": 0,
+        "ineligible_count": len(missing_details),
+        "ineligible_pairs": [],
+        "missing_evidence_count": len(missing_details),
+        "missing_evidence_pairs": missing_details,
+        "normalizations": norm_set,
+        "skipped_non_replay_comparisons": list(_NON_REPLAY_COMPARISONS.get(first.candidate, ())),
+        "source_path": _repo_rel(first.record_path.parent),
+    }
+
+
 def _write_arm_runstore(
     *,
     target_dir: Path,
@@ -952,23 +1134,47 @@ def _write_arm_runstore(
     extracted_pairs = [
         (u, next(a for a in _EXTRACTORS[u.candidate](u.record) if a.arm == arm_name)) for u in units
     ]
-    first_arm = extracted_pairs[0][1]
+    valid_pairs = [(u, a) for u, a in extracted_pairs if not a.missing_evidence]
+    missing_pairs = [(u, a) for u, a in extracted_pairs if a.missing_evidence]
+    missing_details = [
+        {
+            "case_id": u.case_id,
+            "repeat": u.repeat,
+            "prompt_group": u.prompt_group,
+            "reason": "missing_evidence",
+            "missing_fields": list(a.missing_evidence),
+        }
+        for u, a in missing_pairs
+    ]
     engine_commit = _require_str(first.record, "engine_commit", str(first.record_path))
-    binary_sha256 = _require_str(first.record, "binary_sha256", str(first.record_path))
     model_sha256 = _require_str(first.record, "model_sha256", str(first.record_path))
+    norm_set = sorted({n for _, a in extracted_pairs for n in a.normalizations})
+
+    if not valid_pairs:
+        return _missing_arm_meta(first, arm_name, extracted_pairs[0][1], missing_details, norm_set)
+
+    first_valid_unit, first_arm = valid_pairs[0]
+    assert first_arm.seed is not None and first_arm.n_probs is not None
+    binary_sha256 = _require_str(
+        first_valid_unit.record, "binary_sha256", str(first_valid_unit.record_path)
+    )
     model_ref = _resolve_model(
         models,
         model_sha256=model_sha256,
-        model_ref=_require_str(first.record, "model", str(first.record_path)),
+        model_ref=_require_str(first_valid_unit.record, "model", str(first_valid_unit.record_path)),
     )
 
-    repeats = max(u.repeat for u in units) + 1
+    repeats = max(u.repeat for u, _ in valid_pairs) + 1
     run_cfg = RunSettings(
         seed=first_arm.seed,
         n_predict=first_arm.n_predict,
-        n_probs=int(first_arm.replay.request.get("n_probs", 5)),
+        n_probs=first_arm.n_probs,
         repeats=repeats,
-        add_special=bool(first.record.get("add_special", first.record.get("bos_prompts", True))),
+        add_special=bool(
+            first_valid_unit.record.get(
+                "add_special", first_valid_unit.record.get("bos_prompts", True)
+            )
+        ),
         parse_special=False,
         startup_timeout_s=180,
         request_timeout_s=300,
@@ -978,7 +1184,7 @@ def _write_arm_runstore(
     config_id = _config_id(run_cfg, engine_ref, model_ref, first_arm.server)
 
     seen_cases: dict[str, tuple[dict[str, Any], ...]] = {}
-    for u, arm_data in extracted_pairs:
+    for u, arm_data in valid_pairs:
         if u.case_id not in seen_cases:
             seen_cases[u.case_id] = arm_data.steps_toml
 
@@ -990,7 +1196,7 @@ def _write_arm_runstore(
         case_steps_by_id=list(seen_cases.items()),
     )
     plan: list[str] = []
-    for u, arm_data in extracted_pairs:
+    for u, arm_data in valid_pairs:
         st_key = f"{config_id}:{u.case_id}:{u.repeat}"
         rp_key = f"{st_key}:replay-{arm_data.turn_index}"
         plan.extend((st_key, rp_key))
@@ -1020,11 +1226,8 @@ def _write_arm_runstore(
     eligible_pairs = 0
     ineligible_pairs = 0
     ineligible_details: list[dict[str, Any]] = []
-    norm_set = sorted({n for _, a in extracted_pairs for n in a.normalizations})
-
-    for u, arm_data in extracted_pairs:
+    for u, arm_data in valid_pairs:
         st_key = f"{config_id}:{u.case_id}:{u.repeat}"
-        rp_key = f"{st_key}:replay-{arm_data.turn_index}"
         eng_meta = {
             "commit": engine_commit,
             "backend": _BACKEND,
@@ -1042,8 +1245,7 @@ def _write_arm_runstore(
             "machine_fingerprint": machine_fp,
             "stripped_env": [],
         }
-        st_err = arm_data.stateful.early_eos
-        rp_err = arm_data.replay.early_eos
+        st_err, rp_err = _append_pair_records(store, common, st_key, arm_data)
         if st_err is not None or rp_err is not None:
             ineligible_pairs += 1
             ineligible_details.append(
@@ -1058,31 +1260,6 @@ def _write_arm_runstore(
         else:
             eligible_pairs += 1
 
-        store.append(
-            {
-                **common,
-                "kind": "stateful",
-                "key": st_key,
-                "replays": [rp_key],
-                "status": "error" if st_err is not None else "ok",
-                "server_args": arm_data.stateful.server_args,
-                "turns": [_turn_dict(arm_data.stateful, arm_data.turn_index)],
-                "error": st_err,
-            }
-        )
-        store.append(
-            {
-                **common,
-                "kind": "replay",
-                "key": rp_key,
-                "replay_of": {"key": st_key, "turn_index": arm_data.turn_index},
-                "status": "error" if rp_err is not None else "ok",
-                "server_args": arm_data.replay.server_args,
-                "turns": [_turn_dict(arm_data.replay, arm_data.turn_index)],
-                "error": rp_err,
-            }
-        )
-
     return {
         "dir": target_dir.name,
         "candidate": first.candidate,
@@ -1096,10 +1273,12 @@ def _write_arm_runstore(
         "step_pattern": [str(s["do"]) for s in first_arm.steps_toml if s["do"] != "corrupt"],
         "turn_index": first_arm.turn_index,
         "n_predict": first_arm.n_predict,
-        "pair_count": len(extracted_pairs),
+        "pair_count": len(valid_pairs),
         "eligible_count": eligible_pairs,
-        "ineligible_count": ineligible_pairs,
+        "ineligible_count": ineligible_pairs + len(missing_pairs),
         "ineligible_pairs": ineligible_details,
+        "missing_evidence_count": len(missing_pairs),
+        "missing_evidence_pairs": missing_details,
         "normalizations": norm_set,
         "skipped_non_replay_comparisons": list(_NON_REPLAY_COMPARISONS.get(first.candidate, ())),
         "source_path": _repo_rel(first.record_path.parent),
