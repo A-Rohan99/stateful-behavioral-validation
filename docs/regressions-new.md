@@ -930,6 +930,31 @@ prompts**, and no server or tokenizer was started to write them.
 - **Status:** no #14 round-2 run has been made. The code for this comes later, with the
   round-2 wiring.
 
+### #13 round 2 planned arms — declared on 2026-12-30, before any #13 round-2 run
+
+Variant `attempt2` of #13 has exactly two planned arms, so the Bonferroni k is **2** (k
+counts planned arms; a failed arm never lowers it):
+
+1. **Bug arm `step2_vs_state_free_scale0`:** step 2 (`2_scale0_cache`: scale 0 with
+   `cache_prompt: true`, after 1a at scale 0 and 1b at scale 1 with caching off, on one
+   fresh server) against the state-free scale-0 run.
+2. **Healthy control `control_scale0_vs_state_free_scale0`:** `control_scale0` (scale 0, one
+   uncached request, then the same request with `cache_prompt: true`, on one fresh server)
+   against the same state-free scale-0 run.
+
+- **Not arms:** the record's other comparisons (`step3_vs_state_free_scale1`,
+  `step5b_vs_state_free_scale1`, `control_step4_vs_state_free_scale1` and the non-replay
+  `lora_effect_scale0_vs_scale1`) are converted to nothing and listed as skipped.
+- **Evidence:** each side's request is taken from the record's request trace and its prompt
+  from `prompt_token_ids`. A side without `alignment`, or a request without `seed` or
+  `n_probs`, is excluded as `missing_evidence`; nothing is filled in.
+- **Server:** the attempt-2 settings (`parallel` 1, `cache_ram` 0, `cache_prompt` on,
+  `ctx_size` 2048, `batch_size` 1024). The step list cannot express the LoRA scale changes or
+  the per-request `cache_prompt`; the converter records both as normalizations.
+- **Runs:** `--attempt 2 --runs 1`, fixed commit `58a4a6b49ccc5a8915da562e8f384760c817d8d9`
+  on all 48 prompts, bad commit `5a4afd80779ba51166b59986e61a0bfbb9e1a4c6` on `held_out`.
+  #14 is on hold and not part of this.
+
 
 ## Build status
 
