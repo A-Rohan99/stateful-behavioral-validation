@@ -2,6 +2,11 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-30 — T8 round 2: #14 withdrawn — *Claude (lead, chat)*
+
+- #14 leaves round 2 before any run: its 2024 replies can't be parsed by sbv's client. It's
+  reported as reproduced under the T6 rule only, not counted for D8.
+
 ## 2026-12-30 — T8 round 2 wiring for #13 (`to_pairs`, runner, k = 2) — *Claude Code (Opus 5.5)*
 
 **Done**
