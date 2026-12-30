@@ -2,6 +2,19 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-30 — PR #23 D18 review fix — *Codex*
+
+- Keep non-finite evidence anomalous when a generation stops early at EOS. Added a NaN
+  regression test and a CLI test using the stored non-finite marker and no fitted band.
+- Merged `origin/main` at `cc36273` and preserved all 32 existing entries. See `log/codex.md`
+  for verification.
+
+## 2026-12-30 — T4 Round 4 scoring — *Codex*
+
+- Fit both bands to the eligible fitting maxima. Exclude short EOS pairs and report the number
+  of excluded text IDs and pairs. Apply D24 to every run and the pooled result in the Round 4
+  status line. See `log/codex.md` for verification.
+
 ## 2026-12-30 — T8 round 2: add T7 candidates #13 and #14 — *Claude (lead, chat)*
 
 - Pre-registered #13 and #14 for T8 round 2 before any round-2 run. #13's upstream test is
