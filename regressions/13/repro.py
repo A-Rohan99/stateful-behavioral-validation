@@ -15,6 +15,10 @@ Three sides per run, each on its own fresh server:
 (scale 0, cache_prompt, after 1a and 1b) against the state-free scale-0 run, for each of the
 three ATTEMPT2_PROMPTS. Healthy control: a fresh server kept at scale 0 (1a, then the same
 request with cache_prompt). No test-exact side; upstream's own test is run separately.
+
+--prompts FILE (T8 round 2, needs --attempt 2): the attempt-2 sides for each prompt in FILE,
+one record per prompt and run, with the step-2 bug arm in "comparison" and the controls in
+"comparisons". Prompt file, halves and settings are declared in docs/regressions-new.md.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ import json
 import tempfile
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -39,6 +43,13 @@ from regressions.common import (
     settings,
     sha256_file,
 )
+from regressions.prompt_runs import (
+    add_prompt_args,
+    eligibility,
+    load_prompt_args,
+    run_prompt_dataset,
+)
+from regressions.prompts import PromptCase, PromptDataset
 from sbv.client import Completion, parse_completion
 from sbv.config import ServerSettings, server_argv
 from sbv.server import Server
@@ -67,6 +78,8 @@ ATTEMPT2_PROMPTS = {
 N_PREDICT = 16
 SEED = 42
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# Every request a server got, in order, as {"path", "body"}; only --prompts records keep one.
+Trace = list[dict[str, Any]] | None
 
 
 @dataclass(frozen=True)
@@ -114,62 +127,78 @@ def _argv(spec: Spec, slot_dir: Path) -> Callable[[int], list[str]]:
     return build
 
 
-def _set_scale(url: str, scale: float) -> None:
-    _post(f"{url}/lora-adapters", [{"id": 0, "scale": scale}])
+def _traced_post(url: str, path: str, body: Any, trace: Trace) -> Any:
+    if trace is not None:
+        trace.append({"path": path, "body": body})
+    return _post(f"{url}{path}", body)
+
+
+def _set_scale(url: str, scale: float, trace: Trace = None) -> None:
+    _traced_post(url, "/lora-adapters", [{"id": 0, "scale": scale}], trace)
 
 
 def _margin_complete(
-    url: str, spec: Spec, cache_prompt: bool, lora: list[dict[str, Any]] | None = None
+    url: str,
+    spec: Spec,
+    cache_prompt: bool,
+    lora: list[dict[str, Any]] | None = None,
+    trace: Trace = None,
 ) -> Completion:
     payload = greedy_params(cache_prompt=cache_prompt, n_predict=N_PREDICT, id_slot=0)
     payload["seed"] = SEED
     payload["prompt"] = list(spec.prompt_ids)
     if lora is not None:
         payload["lora"] = lora
-    return parse_completion(_post(f"{url}/completion", payload))
+    return parse_completion(_traced_post(url, "/completion", payload, trace))
 
 
-def _margin_sequence(spec: Spec, log: Path) -> tuple[dict[str, Completion], list[str]]:
+def _margin_sequence(
+    spec: Spec, log: Path, trace: Trace = None
+) -> tuple[dict[str, Completion], list[str]]:
     out: dict[str, Completion] = {}
     with (
         tempfile.TemporaryDirectory(prefix="sbv-repro13-") as tmp,
         Server(_argv(spec, Path(tmp)), log, startup_timeout_s=120, stop_timeout_s=10) as srv,
     ):
         url = f"http://127.0.0.1:{srv.port}"
-        _set_scale(url, 0.0)
-        out["1a_scale0_nocache"] = _margin_complete(url, spec, False)
-        _set_scale(url, 1.0)
-        out["1b_scale1_nocache"] = _margin_complete(url, spec, False)
-        _set_scale(url, 0.0)
-        out["2_scale0_cache"] = _margin_complete(url, spec, True)
-        _set_scale(url, 1.0)
-        out["3_scale1_cache"] = _margin_complete(url, spec, True)
-        out["4_scale1_cache_again"] = _margin_complete(url, spec, True)
-        out["5a_request_lora_scale0"] = _margin_complete(url, spec, True, [{"id": 0, "scale": 0.0}])
-        out["5b_scale1_cache"] = _margin_complete(url, spec, True)
+
+        def step(cache: bool, lora: list[dict[str, Any]] | None = None) -> Completion:
+            return _margin_complete(url, spec, cache, lora, trace)
+
+        _set_scale(url, 0.0, trace)
+        out["1a_scale0_nocache"] = step(False)
+        _set_scale(url, 1.0, trace)
+        out["1b_scale1_nocache"] = step(False)
+        _set_scale(url, 0.0, trace)
+        out["2_scale0_cache"] = step(True)
+        _set_scale(url, 1.0, trace)
+        out["3_scale1_cache"] = step(True)
+        out["4_scale1_cache_again"] = step(True)
+        out["5a_request_lora_scale0"] = step(True, [{"id": 0, "scale": 0.0}])
+        out["5b_scale1_cache"] = step(True)
         stripped = sorted(srv.stripped_env)
     return out, stripped
 
 
-def _state_free(spec: Spec, log: Path, scale: float) -> Completion:
+def _state_free(spec: Spec, log: Path, scale: float, trace: Trace = None) -> Completion:
     with (
         tempfile.TemporaryDirectory(prefix="sbv-repro13-") as tmp,
         Server(_argv(spec, Path(tmp)), log, startup_timeout_s=120, stop_timeout_s=10) as srv,
     ):
         url = f"http://127.0.0.1:{srv.port}"
-        _set_scale(url, scale)
-        return _margin_complete(url, spec, False)
+        _set_scale(url, scale, trace)
+        return _margin_complete(url, spec, False, trace=trace)
 
 
-def _control_scale0(spec: Spec, log: Path) -> Completion:
+def _control_scale0(spec: Spec, log: Path, trace: Trace = None) -> Completion:
     with (
         tempfile.TemporaryDirectory(prefix="sbv-repro13-") as tmp,
         Server(_argv(spec, Path(tmp)), log, startup_timeout_s=120, stop_timeout_s=10) as srv,
     ):
         url = f"http://127.0.0.1:{srv.port}"
-        _set_scale(url, 0.0)
-        _margin_complete(url, spec, False)
-        return _margin_complete(url, spec, True)
+        _set_scale(url, 0.0, trace)
+        _margin_complete(url, spec, False, trace=trace)
+        return _margin_complete(url, spec, True, trace=trace)
 
 
 def _exact_complete(url: str, cache_prompt: bool, lora: object = None) -> dict[str, Any]:
@@ -265,16 +294,11 @@ def _execute(spec: Spec, art: RunArtifacts, prov: dict[str, str]) -> dict[str, A
     }
 
 
-def _execute_prompt2(spec: Spec, art: RunArtifacts, key: str) -> dict[str, Any]:
-    stem = art.stateful_log.with_suffix("")
-    seq, stripped = _margin_sequence(spec, Path(f"{stem}-{key}.log"))
-    zero = _state_free(spec, Path(f"{stem}-{key}-baseline-scale0.log"), 0.0)
-    one = _state_free(spec, Path(f"{stem}-{key}-baseline-scale1.log"), 1.0)
-    ctrl = _control_scale0(spec, Path(f"{stem}-{key}-control-scale0.log"))
+def _attempt2_arms(
+    seq: dict[str, Completion], zero: Completion, one: Completion, ctrl: Completion
+) -> dict[str, Any]:
+    """Both sides of every attempt-2 comparison, then the comparisons themselves."""
     return {
-        "prompt": ATTEMPT2_PROMPTS[key],
-        "prompt_token_count": len(spec.prompt_ids),
-        "stripped_env_names": stripped,
         "margin_sequence": {
             k: {"cache_n": v.cache_n, **completion_to_dict(v)} for k, v in seq.items()
         },
@@ -289,6 +313,73 @@ def _execute_prompt2(spec: Spec, art: RunArtifacts, key: str) -> dict[str, Any]:
             "step5b_vs_state_free_scale1": _cmp(one, seq["5b_scale1_cache"]),
             "lora_effect_scale0_vs_scale1": _cmp(one, zero),
         },
+    }
+
+
+def _execute_prompt2(spec: Spec, art: RunArtifacts, key: str) -> dict[str, Any]:
+    stem = art.stateful_log.with_suffix("")
+    seq, stripped = _margin_sequence(spec, Path(f"{stem}-{key}.log"))
+    zero = _state_free(spec, Path(f"{stem}-{key}-baseline-scale0.log"), 0.0)
+    one = _state_free(spec, Path(f"{stem}-{key}-baseline-scale1.log"), 1.0)
+    ctrl = _control_scale0(spec, Path(f"{stem}-{key}-control-scale0.log"))
+    return {
+        "prompt": ATTEMPT2_PROMPTS[key],
+        "prompt_token_count": len(spec.prompt_ids),
+        "stripped_env_names": stripped,
+        **_attempt2_arms(seq, zero, one, ctrl),
+    }
+
+
+def _execute_case(
+    spec: Spec, case: PromptCase, meta: Mapping[str, str], art: RunArtifacts, prov: dict[str, str]
+) -> dict[str, Any]:
+    """One --prompts record: attempt 2's sides for one prompt, on fresh servers."""
+    prefix = str(art.stateful_log).removesuffix("-stateful.log")
+    logs = {
+        "margin_sequence": art.stateful_log,
+        "state_free_scale0": art.baseline_log,
+        "state_free_scale1": Path(f"{prefix}-baseline-scale1.log"),
+        "control_scale0": Path(f"{prefix}-control-scale0.log"),
+    }
+    trace: dict[str, list[dict[str, Any]]] = {key: [] for key in logs}
+    seq, stripped = _margin_sequence(spec, logs["margin_sequence"], trace["margin_sequence"])
+    zero = _state_free(spec, logs["state_free_scale0"], 0.0, trace["state_free_scale0"])
+    one = _state_free(spec, logs["state_free_scale1"], 1.0, trace["state_free_scale1"])
+    ctrl = _control_scale0(spec, logs["control_scale0"], trace["control_scale0"])
+    step2 = seq["2_scale0_cache"]
+    # Eligibility covers the bug arm's two sides; controls are recorded but never decide D8.
+    elig = eligibility(
+        f"{case.prompt_id} ({art.out_json.stem})",
+        [
+            ("state_free_scale0", len(zero.generated_token_ids), zero.stop_type),
+            ("step2_scale0_cache", len(step2.generated_token_ids), step2.stop_type),
+        ],
+        N_PREDICT,
+    )
+    return {
+        "candidate": 13,
+        "pr": 30367,
+        "attempt": 2,
+        **elig,
+        **prov,
+        "server_bin": str(spec.server_bin),
+        "model": str(spec.model),
+        "lora": str(spec.lora),
+        "lora_sha256": sha256_file(spec.lora),
+        "seed": SEED,
+        "n_predict": N_PREDICT,
+        "argv_template": _argv(spec, Path("<slot_dir>"))(0),
+        "baseline_log": art.baseline_log.name,
+        "stateful_log": art.stateful_log.name,
+        "logs": {key: path.name for key, path in logs.items()},
+        **meta,
+        "prompt_texts": {"prompt": case.fields["prompt"]},
+        "tokenize_request": _tokenize_body(case.fields["prompt"]),
+        "prompt_token_ids": list(spec.prompt_ids),
+        "prompt_token_count": len(spec.prompt_ids),
+        "stripped_env_names": stripped,
+        "requests": trace,
+        **_attempt2_arms(seq, zero, one, ctrl),
     }
 
 
@@ -309,14 +400,35 @@ def _execute2(specs: dict[str, Spec], art: RunArtifacts, prov: dict[str, str]) -
     }
 
 
+def _tokenize_body(text: str) -> dict[str, Any]:
+    return {"content": text, "add_special": True}
+
+
 def _tokenize(spec: Spec, text: str = PROMPT) -> tuple[int, ...]:
     with tempfile.TemporaryDirectory(prefix="sbv-repro13-tok-") as tmp:
         tmp_path = Path(tmp)
         with Server(_argv(spec, tmp_path), tmp_path / "tok.log", 120, 10) as srv:
-            res = _post(
-                f"http://127.0.0.1:{srv.port}/tokenize", {"content": text, "add_special": True}
-            )
+            res = _post(f"http://127.0.0.1:{srv.port}/tokenize", _tokenize_body(text))
     return tuple(int(t) for t in res["tokens"])
+
+
+def _run_prompts(
+    args: argparse.Namespace, dataset: PromptDataset, spec: Spec, prov: dict[str, str]
+) -> None:
+    # Tokenized up front, like attempt 2, so every run of a prompt sends the same ids.
+    specs = {
+        case.prompt_id: replace(spec, prompt_ids=_tokenize(spec, case.fields["prompt"]))
+        for case in dataset.cases
+    }
+    run_prompt_dataset(
+        out=args.out,
+        runs=args.runs,
+        candidate=13,
+        dataset=dataset,
+        execute_case=lambda case, meta, art: _execute_case(
+            specs[case.prompt_id], case, meta, art, prov
+        ),
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -327,7 +439,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--attempt", type=int, choices=(1, 2), default=1)
+    add_prompt_args(parser)
     args = parser.parse_args(argv)
+    dataset = load_prompt_args(args, required_fields=("prompt",))
     p = load_provenance(args.server_bin, args.model)
     prov = {
         "engine_commit": p.engine_commit,
@@ -336,6 +450,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     cfg = settings(parallel=1, cache_ram=0, cache_prompt=True, ctx_size=2048, batch_size=1024)
     spec = Spec(args.server_bin, args.model, args.lora, cfg, ())
+    if dataset is not None:
+        _run_prompts(args, dataset, spec, prov)
+        return 0
     if args.attempt == 2:
         specs = {
             key: replace(spec, prompt_ids=_tokenize(spec, text))
