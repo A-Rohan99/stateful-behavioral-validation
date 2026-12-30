@@ -410,6 +410,9 @@ def completion_to_dict(reply: Completion) -> dict[str, Any]:
             list(entry) if entry is not None else None for entry in reply.top_logprobs
         ],
         "alignment": reply.alignment,
+        "null_indexes": list(reply.null_indexes),
+        "ambiguous_indexes": list(reply.ambiguous_indexes),
+        "non_finite_indexes": list(reply.non_finite_indexes),
         "stop_type": reply.stop_type,
         "truncated": reply.truncated,
         "tokens_evaluated": reply.tokens_evaluated,
@@ -417,9 +420,9 @@ def completion_to_dict(reply: Completion) -> dict[str, Any]:
     }
 
 
-def _parse_top_list(raw_top: object) -> list[dict[str, Any]]:
+def _parse_top_list(raw_top: object) -> list[dict[str, Any]] | None:
     if not isinstance(raw_top, list):
-        return []
+        return None
     parsed: list[dict[str, Any]] = []
     for item in raw_top:
         if isinstance(item, dict) and "id" in item:
