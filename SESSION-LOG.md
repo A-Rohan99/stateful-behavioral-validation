@@ -10,6 +10,9 @@ Newest entry first. Add one entry per session and name the agent that did the wo
   sides are interleaved newest first, by the commit that added each; the older history keeps
   its order. A line-multiset check found 0 lines of either parent missing, and the merge only
   adds lines to each (62 / 129).
+- Then merged `upstream/main` again (`0344430`, PR #26, which landed during this session) in
+  `5d695f2`: our entry on top, then PR #26's three entries, the rest unchanged. 0 lines of
+  either parent missing; the merge only adds lines to each (28 / 156).
 - `docs/regressions-new.md`: the lead's #14 token-id decision (one interning table for both
   builds; prompt identity is the 2024 server's `/tokenize` ids, `add_bos=false`, recorded as
   returned; limitation; no #14 round-2 run yet), in its own commit. Line 2896 and the
@@ -22,9 +25,12 @@ Newest entry first. Add one entry per session and name the agent that did the wo
 **Found**
 - Output unchanged: a fake-backed run of #13 and #14 (attempts 1 and 2, and `--prompts` with
   all, `fitting`, `held_out`, `--limit` and `--runs 2`) gave a byte-identical output tree
-  before and after the switch.
+  before and after the switch. After the `0344430` merge, the only differences are the three
+  keys PR #26 adds to `completion_to_dict` (`null_indexes`, `ambiguous_indexes`,
+  `non_finite_indexes`) in the #13 records; every #14 file is byte-identical.
 - All 96 ids in the two `calib_prompts.jsonl` files pass `_sanitize_case_id` in
-  `regressions/to_pairs.py` unchanged; none renamed.
+  `regressions/to_pairs.py` unchanged, before and after PR #26 made it reject instead of
+  rewrite (with the `p13-` / `p14-` probe-group prefix too); none renamed.
 
 **Next** — the #14 round-2 interning and `/tokenize` wiring, then the T8 round 2 runs of #13
 and #14 on Abhiram's laptop.
