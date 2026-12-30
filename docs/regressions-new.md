@@ -917,6 +917,19 @@ prompts**, and no server or tokenizer was started to write them.
   `legacy.NEUTRAL_PENALTIES` on every request. Control arms are recorded as in attempt 2 (for
   #14 with each prompt's own `suffix`) and never decide D8.
 
+### #14 round 2 token ids — lead's decision, 2026-12-30, before any #14 round-2 run
+
+- **One interning table:** the buggy and fixed runs of #14 share a single interning table, so
+  the same token string always gets the same id in both.
+- **Prompt identity:** the 2024 server's `/tokenize` ids. Both builds have `POST /tokenize`
+  (`examples/server/server.cpp` line 2896 at `e5ca3937c685` and at `7c777fcd5dd4`). It
+  calls `llama.tokenize(content, false)`, i.e. `add_bos=false`, so the ids leave out the BOS
+  that `/completion` adds. They are recorded as returned.
+- **Limitation:** two vocabulary ids that render the same string become one id, which can
+  hide a divergence.
+- **Status:** no #14 round-2 run has been made. The code for this comes later, with the
+  round-2 wiring.
+
 
 ## Build status
 
