@@ -2,6 +2,18 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2027-01-02 — Merge `upstream/main` (`6a37ca0`, PRs #29 to #34) into PR #15 — *Claude Code (Opus 5.5)*
+
+**Done**
+- Merged `upstream/main` at `6a37ca0`. The only conflict was `SESSION-LOG.md`: every entry
+  from both sides kept, upstream's newer entries first in their own order; 0 lines from
+  either side missing from the merge. `TODO.md` merged without conflict.
+- #13 round-2 wiring unchanged: `git diff 68f2eda HEAD -- regressions
+  scripts/run_regressions.sh` is empty.
+- No code changes and no runs. Full check: 834 passed, 12 deselected; `mypy --strict` on each
+  `regressions/*.py` file: 0 failures; protected-files check passes.
+- PR #15 had no reviews or comments when checked.
+
 ## 2026-12-31 — T4 fault population experiment — *Claude Code (Opus 5.5)*
 
 **Done**
