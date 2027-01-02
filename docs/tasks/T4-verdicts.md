@@ -228,6 +228,61 @@ Positive controls, reported as detection rates, never tuned until they pass:
   model, standard library GGUF parsing, recording tensor, byte offsets and SHA-256 before and
   after; compare against the original model state-free.
 
+### Controls on the round-4 pipeline
+
+Pre-registered on 2026-12-31, before any control below is run or scored. Written by the lead
+(Claude). Where this section differs from the list above, this section applies.
+
+- **Repeats (negative).** Run `sbv verdict` on each T3 and T3r run and on its `-b` repeat
+  separately, against the round-4 state calibration for replay pairs and the state-free
+  `t4-calib-*` runs for cross pairs. Count ANOMALOUS among the healthy cases only. The deliberate
+  fault cases (`p5-fault-*`) are positive controls and are reported with them. Show with
+  `sbv report --compare` whether each `-a`/`-b` pair is identical. Score copies of the runs in a
+  separate folder: the round-3 `verdicts.jsonl` files stay untouched. The T3 manifests are marked
+  dirty and the T3 runs were development data, so this control is supplementary. The round-4
+  held-out check is the main negative control.
+- **T1 runs.** `cpu-a`/`cpu-b` and `cuda-a`/`cuda-b` are schema-1 runs without replays. They are
+  reported only as identical or not through `sbv report --compare`, not as verdicts.
+- **State-free calibration check.** Before any cross or model verdict, run `sbv verdict
+  --heldout` on every `t4-calib-*` run that a cross or model pair uses, with the current code
+  (maximum bands). If it misses D24 (per run or pooled), the cross-pair and model-pair verdicts
+  that depend on it are reported as descriptive only. This is a new check on round-2 data and
+  does not change the recorded round-2 results.
+- **Positive controls: what counts.** Detected = ANOMALOUS or UNSTABLE. Refused = the engine
+  rejects the request (ERROR with an HTTP error). Other ERROR rows are reported apart and never
+  count as detection. A fault is effective when its stateful output differs from the same case
+  run without the fault (same text, same engine); an ineffective fault cannot be detected and is
+  reported as such. Report per backend: faults, effective faults, detected, refused, missed.
+- **Faults caught (for D8).** Met when no effective fault is missed, meaning every effective fault
+  is detected or refused. The paper reports the detected and refused counts separately.
+- **Bit flips.** k = 1, 8, 64 on CPU and CUDA, judged with `sbv verdict ORIG --compare FLIP
+  --calibration` against the matching state-free calibration, subject to the calibration check
+  above. Reported as detection rates. A model whose output does not change is ineffective, as
+  for faults.
+- **No tuning.** No threshold, band, config or case changes after any control result is seen.
+
+### Fault population experiment
+
+Pre-registered on 2027-01-01, after the round-1 controls and their diagnosis
+(`docs/results/controls.md`, `docs/results/controls-diagnosis.md`), before any run below.
+
+- **Round 1 stands.** Faults caught (D8) is NOT MET, and this experiment cannot change that. It is
+  a separate characterization, reported as detection rates. It answers one question: does a
+  slot-payload fault raise the divergence rate across many prompts enough for the rate test to see
+  it? A one-prompt fault cannot reach the threshold (diagnosis, section 1).
+- **Faults.** The same 20 faults per backend as the sweep (K and V, layers 0, 5, 11, 16, 21, FA off
+  and on), at the same byte offsets within their sections. Use only prompts whose cached length
+  covers each offset's cell; drop none after a run.
+- **Prompts.** 48 fresh texts never used before (not T3, not rounds 1-4, not the bit flips), built
+  like the round-4 p5 erase cases. Each fault runs on all 48, and each prompt also runs once
+  without the fault (the twin), per FA setting.
+- **Judging.** The same pipeline as round 4: replay pairs against the round-4 state calibration
+  (`t4-statecal4-p5-<b>`, erase pattern). Bonferroni as sbv computes it over the groups in the run.
+  Per fault and backend, report: prompts where the fault changed the output against the twin,
+  divergent prompts, rate-test p and threshold, band exceedances, and outcome counts.
+- **No tuning.** Offsets, prompts, calibration and thresholds are fixed now. Codex stays off these
+  files (fault injection).
+
 ## Acceptance criteria
 
 - [ ] Negative controls: repeats zero `ANOMALOUS`; held-out false-positive rates per band and

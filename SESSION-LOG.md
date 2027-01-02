@@ -2,6 +2,86 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2026-12-31 — T4 fault population experiment — *Claude Code (Opus 5.5)*
+
+**Done**
+- Wrote and pushed `configs/t4-fault-population-{cpu,cuda}.toml` at `913d677` before any run:
+  - the sweep's 20 faults per backend on 48 fresh prompts, plus a no-fault twin per prompt;
+  - a test for the offsets, twins and freshness.
+- Ran CPU (1:14:19) and then CUDA (40:00) from the clean `../sbv-main`: 2112/2112 records each,
+  0 errors.
+- Scored both with the round-4 pipeline (`statecal4-p5`; `t4-calib-p1` for the FA cross pairs).
+  Bonferroni threshold: 0.01/23.
+- Rate test fires for CPU 3/20 faults and CUDA 5/20, all of them V faults at layers 0–11. No K
+  fault is seen on either backend. See `docs/results/fault-population.md`.
+
+**Open**
+- The lead decides what these characterization results mean. Round 1 (faults caught NOT MET)
+  stands.
+
+## 2027-01-01 — T4 fault population experiment pre-registered — *Claude (lead, chat)*
+
+- Round-1 controls stand (faults caught NOT MET). Pre-registered a 48-prompt fault
+  characterization that reports detection rates and cannot change D8.
+
+## 2026-12-31 — T4 controls diagnosis (descriptive) — *Claude Code (Opus 5.5)*
+
+**Done**
+- Wrote `docs/results/controls-diagnosis.md` from the stored control records and verdict rows.
+  Nothing was run, and nothing in rules, bands, configs or code changed.
+- Fault sweep: 25 misses are EXPECTED inside the maximum bands, and 9 are CONSISTENT (the
+  faulted output matches the replay; the healthy twin is what diverges). Each fault is a
+  one-prompt group, whose smallest p (≥ 0.0043) can never reach the 0.000476 threshold.
+- Bit flips: the judged divergence rate (50–81%) is not above the calibration's r0 (79% CPU, 71%
+  CUDA); d and mu stay inside the bands except 2 CUDA k = 64 prompts.
+- Repeats: all 3 distinct cross pairs were already ANOMALOUS in the round-3 records; no round-2
+  per-pair records exist.
+- T3 payload: the fault hits cell 12, which T3 reuses (`cache_n` 13) and T3r does not
+  (`cache_n` 6).
+
+## 2026-12-31 — T4 controls run and scored — *Claude Code (Opus 5.5)*
+
+**Done**
+- Ran the state-free calibration check (`--heldout` on the 10 `t4-calib-*` runs): pooled
+  569/25211 (upper 2.42%), but `t4-calib-p2-cpu` misses (upper 5.96%), so the P2 CPU cross
+  pairs are descriptive only.
+- Committed the bit-flip configs and a no-fault twin of the fault case at `7c9804c` before any
+  control ran. Then ran the fault sweep, the twin and the bit flips from the clean `../sbv-main`:
+  12 runs, exit 0, 0 error records.
+- Scored the controls on copies. Repeats: 0/236 replay and 12/254 calibrated cross pairs
+  ANOMALOUS (3 distinct first-turn pairs); every `-a`/`-b` pair and both T1 pairs are identical.
+  Fault sweep: 6/40 detected, faults caught not met. T3 header and partial faults: refused (HTTP
+  400). Bit flips: 2/282 detected (k = 64, CUDA). See `docs/results/controls.md`.
+
+**Open**
+- My first sweep scoring command lacked the state-free calibration and stopped with exit 2. It
+  was re-scored with the repeats' calibration set; both outputs are kept.
+- A restore refused by HTTP 400 is counted as refused, although the verdict row is CONSISTENT,
+  not ERROR. The lead should confirm that reading.
+
+## 2026-12-31 — T4 controls on the round-4 pipeline pre-registered — *Claude (lead, chat)*
+
+- Settled Claude Code's eight flags before any control ran: separate repeat verdicts, fault
+  cases moved to positives, T1 runs by compare only, a state-free calibration check first, and
+  "faults caught" defined for D8.
+
+## 2026-12-31 — T4 round 4 and T8 round 2 results — *Claude Code (Opus 5.5)*
+
+**Done**
+- Ran the 8 round-4 configs on Abhiram's laptop, CPU then CUDA, from a clean worktree at
+  `0ada72a`. All 8 exited 0 with 0 error records; CPU took 13:22 and CUDA 5:19. An earlier
+  start was stopped at 524 records when the laptop closed. It is archived and not used.
+- Scored round 4 with one `sbv verdict` and 8 `--heldout` runs at `6a1bdd8`: every run passes
+  D24, pooled 97/8489 (upper 1.35%), `Round 4 PASS`. See `docs/results/round4.md`.
+- Ran T8 round 2 (`scripts/run_regressions.sh --round2`) at `6a1bdd8`: exit 0 in 3:16:55,
+  pooled fixed held-out 5/360 (upper 2.90%). Added the summary and the lead's D8 line to
+  `docs/regression-verdicts.md`.
+- Wrote the outputs as printed, except that `/home/<user>/` is written as `~/`, because
+  AGENTS.md forbids paths with a personal username.
+
+**Open**
+- Controls (fault sweep, bit flips, T3 repeats) are planned, not run.
+
 ## 2026-12-30 — Merge `upstream/main` (`6a1bdd8`, #14 withdrawn) and record the withdrawal — *Claude Code (Opus 5.5)*
 
 **Done**
