@@ -290,6 +290,62 @@ def test_missing_alignment_seed_n_probs_are_missing_evidence_per_arm(
     assert {json.loads(r)["case_id"] for r in rows} == {f"p13-{ids[2]}", f"p13-{ids[3]}"}
 
 
+_INDEX_FIELDS = ("null_indexes", "ambiguous_indexes", "non_finite_indexes")
+_COMPLETION_OF: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "step2": lambda r: r["margin_sequence"]["2_scale0_cache"],
+    "control": lambda r: r["control_scale0"],
+    "state_free": lambda r: r["state_free"]["scale0"],
+}
+# state_free.scale0 is the replay side of both arms, so a gap there excludes both.
+_EXCLUDED_ARMS = {"step2": {BUG_ARM}, "control": {CTRL_ARM}, "state_free": {BUG_ARM, CTRL_ARM}}
+
+
+@pytest.mark.parametrize("gap", ["absent", "null"])
+@pytest.mark.parametrize("side", list(_COMPLETION_OF))
+@pytest.mark.parametrize("field_name", _INDEX_FIELDS)
+def test_a_missing_index_list_is_missing_evidence_for_the_arms_using_that_side(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, field_name: str, side: str, gap: str
+) -> None:
+    index = _run13(monkeypatch, tmp_path, "buggy", _Scenario(buggy=True), "--limit", "2")
+    recs = _records(index)
+    comp = _COMPLETION_OF[side](recs[0][1])
+    if gap == "absent":
+        del comp[field_name]
+    else:
+        comp[field_name] = None
+    # Record 1 keeps all three lists, set explicitly empty on every side: that is valid.
+    for completion_of in _COMPLETION_OF.values():
+        for name in _INDEX_FIELDS:
+            completion_of(recs[1][1])[name] = []
+    for path, rec in recs:
+        path.write_text(json.dumps(rec), encoding="utf-8")
+    ids = [f"p13-{rec['prompt_id']}" for _, rec in recs]
+
+    metas = _convert(index, tmp_path / "pairs", "buggy")
+    assert set(metas) == {BUG_ARM, CTRL_ARM}
+    for arm, meta in metas.items():
+        missing = {m["case_id"]: m["missing_fields"] for m in meta["missing_evidence_pairs"]}
+        rows = (tmp_path / "pairs" / meta["dir"] / "records.jsonl").read_text().splitlines()
+        case_ids = {json.loads(r)["case_id"] for r in rows}
+        if arm in _EXCLUDED_ARMS[side]:
+            assert missing == {ids[0]: [field_name]}
+            assert (meta["pair_count"], case_ids) == (1, {ids[1]})
+        else:
+            assert missing == {}
+            assert (meta["pair_count"], case_ids) == (2, set(ids))
+
+
+def test_empty_index_lists_on_every_side_are_not_missing_evidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    index = _run13(monkeypatch, tmp_path, "fixed", _Scenario(), "--limit", "1")
+    _, rec = _records(index)[0]
+    for completion_of in _COMPLETION_OF.values():
+        for name in _INDEX_FIELDS:
+            completion_of(rec)[name] = []
+    assert [arm.missing_evidence for arm in _extract_c13(rec)] == [(), ()]
+
+
 def _fixed_calibration(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Path]:
     index = _run13(monkeypatch, tmp_path, "fixed", _Scenario())
     metas = _convert(index, tmp_path / "pairs-fixed", "fixed")

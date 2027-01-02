@@ -867,6 +867,18 @@ def _c13_completions(
     return bodies
 
 
+_C13_INDEX_LISTS = ("null_indexes", "ambiguous_indexes", "non_finite_indexes")
+
+
+def _c13_absent_index_lists(comp_obj: object) -> tuple[str, ...]:
+    """Index lists absent or null on a raw #13 completion; an empty list is valid evidence.
+
+    Checked on the raw object because SideData turns an absent non_finite_indexes into ().
+    """
+    comp = comp_obj if isinstance(comp_obj, Mapping) else {}
+    return tuple(name for name in _C13_INDEX_LISTS if comp.get(name) is None)
+
+
 def _extract_c13(rec: Mapping[str, Any]) -> list[ArmData]:
     """#13 attempt 2 (--prompts): bug arm step 2 and the scale-0 healthy control, k = 2."""
     if rec.get("attempt") != 2:
@@ -926,8 +938,9 @@ def _extract_c13(rec: Mapping[str, Any]) -> list[ArmData]:
     def _step(text: str, body: Mapping[str, Any]) -> dict[str, Any]:
         return {"do": "complete", "text": text, "n_predict": _require_int(body, "n_predict", text)}
 
+    sf_gaps = _c13_absent_index_lists(state_free.get("scale0"))
     arms: list[ArmData] = []
-    for arm_name, steps, stateful in (
+    for arm_name, steps, stateful, st_gaps in (
         (
             "step2_vs_state_free_scale0",
             (
@@ -936,6 +949,7 @@ def _extract_c13(rec: Mapping[str, Any]) -> list[ArmData]:
                 _step("2_scale0_cache", seq_bodies[2]),
             ),
             step2,
+            _c13_absent_index_lists(seq.get("2_scale0_cache")),
         ),
         (
             "control_scale0_vs_state_free_scale0",
@@ -944,9 +958,12 @@ def _extract_c13(rec: Mapping[str, Any]) -> list[ArmData]:
                 _step("control_scale0_cache", ctrl_bodies[1]),
             ),
             control,
+            _c13_absent_index_lists(rec.get("control_scale0")),
         ),
     ):
         seed, n_probs, missing = _arm_evidence(stateful, replay)
+        gaps = set(st_gaps) | set(sf_gaps)
+        missing += tuple(name for name in _C13_INDEX_LISTS if name in gaps)
         arms.append(
             ArmData(
                 arm=arm_name,

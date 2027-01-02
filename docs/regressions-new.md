@@ -953,6 +953,10 @@ counts planned arms; a failed arm never lowers it):
 - **Evidence:** each side's request is taken from the record's request trace and its prompt
   from `prompt_token_ids`. A side without `alignment`, or a request without `seed` or
   `n_probs`, is excluded as `missing_evidence`; nothing is filled in.
+  Decided on 2027-01-02, before any #13 round-2 run: an arm is also excluded as
+  `missing_evidence` when `null_indexes`, `ambiguous_indexes` or `non_finite_indexes` is
+  absent or null on either of its sides (an empty list is valid; a gap in the state-free
+  scale-0 run excludes both arms).
 - **Server:** the attempt-2 settings (`parallel` 1, `cache_ram` 0, `cache_prompt` on,
   `ctx_size` 2048, `batch_size` 1024). The step list cannot express the LoRA scale changes or
   the per-request `cache_prompt`; the converter records both as normalizations.

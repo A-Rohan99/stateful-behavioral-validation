@@ -2,6 +2,27 @@
 
 Newest entry first. Add one entry per session and name the agent that did the work.
 
+## 2027-01-02 — Merge `upstream/main` (`1f826d4`, PR #35); #13 index lists strict — *Claude Code (Opus 5.5)*
+
+**Done**
+- Merged `upstream/main` at `1f826d4` (PR #35). Only `SESSION-LOG.md` conflicted: every entry
+  from both sides kept, newest first; 0 lines from either side missing. `run_regressions.sh`
+  auto-merged: against the merge base, the merged file differs from ours by exactly PR #35's
+  change and from upstream by exactly our #13 wiring.
+- Lead's decision (Abhiram): k = 2 stays; missing index lists are strict for #13 only.
+  `_extract_c13` now adds `null_indexes`, `ambiguous_indexes` or `non_finite_indexes` to an
+  arm's `missing_evidence` when that list is absent or null on either side, read from the raw
+  completions (`state_free.scale0`, `margin_sequence.2_scale0_cache`, `control_scale0`),
+  because `SideData` turns an absent `non_finite_indexes` into `()`. An empty list is valid; a
+  gap in `state_free.scale0` excludes both arms. Shared helpers and other extractors unchanged.
+- `tests/unit/test_round2_c13.py`: 18 cases (3 fields x step 2 / control / state-free x
+  absent / null) and an empty-list test. Before the extractor change the 18 failed and the
+  empty-list test passed; after it all pass.
+- `docs/regressions-new.md`: the "Evidence" bullet records the rule, decided on 2027-01-02,
+  before any #13 round-2 run.
+- Full check: 857 passed, 12 deselected; `mypy --strict` per `regressions/*.py` file: 0
+  failures. No #13 round-2 run.
+
 ## 2027-01-02 — Merge `upstream/main` (`6a37ca0`, PRs #29 to #34) into PR #15 — *Claude Code (Opus 5.5)*
 
 **Done**
